@@ -36,19 +36,32 @@ export class Eol {// End of Line
     }
     to(s) {return s.replaceAll(Eol.#R[this.#diff], this.#eol);}
     count(s) {return (s.match(Eol.#R[this.#name]) || []).length}
-    *tokenize(s, repeat = 1, greedy = false) {
-        if (!(Number.isInteger(repeat) && 0 < repeat)) { throw new TypeError(`repeatは1以上の整数であるべきです。`) }
-        const R = new RegExp((this.#eol === Eol.LF ? `(?<!\\r)\\n` : `(?:\\r\\n)`) + `{${repeat}${greedy ? ',' : ''}}`, 'g');
+    *#matchEols(s) {// 連続する改行の塊を正規表現で順次検出する
+        const R = new RegExp((this.#eol === Eol.LF ? `(?<!\\r)\\n` : `(?:\\r\\n)`) + `+`, 'g');
         yield* s.matchAll(R);
     }
-    *#iter(s, r, g) {
+    /**
+     * 指定した連続数(threshold)以上の改行を blank、それ以外を text としてインデックス範囲を返す
+     * - text トークン: { start, end }
+     * - blank トークン: { start, end, eolCount }
+     */
+    *tokenize(s, threshold = 1) {
+        if (!(Number.isInteger(threshold) && 0 < threshold)) { throw new TypeError(`thresholdは1以上の整数であるべきです。`); }
+        const unitLen = this.#eol.length;
         let start = 0;
-        for (const t of this.tokenize(s, r, g)) {
-            yield s.slice(start, t.index);
-            start = t.index + t[0].length;
+        for (const m of this.#matchEols(s)) {
+            const len = m.length;
+            const eolCount = len / unitLen;
+            if (eolCount >= threshold) {
+                if (start < m.index) { yield { start, end: m.index }; }
+                const end = m.index + len;
+                yield { start: m.index, end, eolCount };
+                start = end;
+            }
         }
-        yield s.slice(start);
+        if (start < s.length) { yield { start, end: s.length }; }
     }
-    *lines(s, greedy = false) { yield* this.#iter(s, 1, greedy); }
-    *blocks(s, greedy = false) { yield* this.#iter(s, 2, greedy); }
+    *strings(s, r = 1) { for (const t of this.tokenize(s, r)) { yield s.slice(t.start, t.end); } }
+    *lines(s) { yield* this.strings(s, 1); }
+    *blocks(s) { yield* this.strings(s, 2); }
 }
