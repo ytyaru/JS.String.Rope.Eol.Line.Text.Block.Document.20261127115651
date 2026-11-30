@@ -1,17 +1,31 @@
 import {Eol} from './eol.js';
 export class Rope {
     #string; #eol;
-    constructor(string, eol) {
-//        this.#eol = (eol instanceof eol) ? eol : Eol.unix;
-        this.#string = 'string'===typeof ? string : '';
-        this.#string = eol.to('string'===typeof ? string : '');
-        const state = eol.getState(string);
-        if (Eol.State.MIX===state) {throw new RopeError(`複数の改行コードが混在しています。統一してください。`)}
-        if (Eol.State.DIFF===state) {this.#string = eol.to(string)}
+    constructor(string, eol=Eol.default) {
+        if ('string'!==typeof string) {throw new TypeError(`stringはString値であるべきです。`)}
+        if (eol instanceof Eol) {throw new TypeError(`eolはEolインスタンスであるべきです。`)}
+        this.#string = eol.resolve(string);
+        this.#eol = eol;
     }
     get string() {return this.#string}
     get eol() {return this.#eol}
 }
+export class RopeTokenizer {
+    #rope; #num; #greedy; #reg;
+    constructor(rope, num=1, greedy=false) {
+        this.#reg = rope.eol.getRepeatReg(num, greedy);
+    }
+    *tokenize() {
+        for (let match of this.#rope.string.matchAll(this.#reg)) {
+            yield { start, end };
+            yield { start, end, eolNum };
+        }
+        yield { start, end };
+    }
+}
+
+
+
 class SegMan {
     static #default;
     static get default() {return (this.#default ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' }))}
@@ -25,6 +39,5 @@ export class Text {
     }
     get rope() {return this.#rope}
     get seg() {return this.#seg}
-
-
 }
+
