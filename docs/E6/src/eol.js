@@ -3,6 +3,11 @@ const fixed = A => Object.freeze(A.map(a=>Object.freeze(a)));
 const def = Object.defineProperty.bind(Object);
 const defs = (self,A) => { for (let [k, v] of A) {def(self,k,v)} }
 const repeatElements = (arr, count = 2) => arr.map((item) => Array(count).fill(item));
+class EolError extends Error {constructor(m) {super(m);this.name=new.target.name;}}
+class EolNoneHandleError extends EolError {}
+class EolDiffThrowHandleError extends EolError {}
+class EolMixThrowHandleError extends EolError {}
+class EolMixDefinableError extends EolError {}
 // mode
 const modes = fixed([
     ['none', null, null, null],
@@ -16,9 +21,10 @@ class EolModes {
     static get ids() {return this.#ids}
     static get unifyIds() {return this.#unifyIds}
     static get(v) {const i = /^[a-z]+$/.test(v) ? 0 : 1; return modes.filter(m=>m[i]===v)?.[0]}
-    static getCode(v) {return this.get(v)[1]}
-    static getReg(v) {return this.get(v)[2]}
-    static getRegStr(v) {return this.get(v)[3]}
+    //static get(v) {const i = /^[a-z]+$/.test(v) ? 0 : 1; return modes.filter(m=>m[i]===v)}
+    static getCode(v) {return this.get(v)?.[1]}
+    static getReg(v) {return this.get(v)?.[2]}
+    static getRegStr(v) {return this.get(v)?.[3]}
     static getRepeatReg(id, n=1, greedy=false) {
         if (!(Number.isInteger(n) && 0<n)) {throw new TypeError(`0<nな整数であるべきです。`)}
         return new RegExp(`(${this.getRegStr(id)}){${n}${greedy ? ',' : ''}}`, 'g');
@@ -33,17 +39,17 @@ class EolMode {
     constructor(id) {
         if (!EolModes.some(id)) {throw new Error(`idが不正値です。${EolModes.ids}のいずれかのみ有効です。`)}
         const r = EolModes.get(id);
-        this.#id = r[0]; this.#code = r[1]; this.#reg = r[0];
+        this.#id = r[0]; this.#code = r[1]; this.#reg = r[2]; this.#regStr = r[3];
     }
     get id() {return this.#id};
     get code() {return this.#code};
     get reg() {return this.#reg};
-    get regStr() {return this.#reg};
+    get regStr() {return this.#regStr};
     getRepeatReg(n, greedy) {return EolModes.getRepeatReg(this.#id, n, greedy)}
     get isUnify() {return EolModes.isUnify(this.#id)}
     get #diffNm() {return 'unix'===this.id ? 'win' : 'unix'}
     get diff() {
-        if (!this.isUnify) {throw new Error(`差異modeはありません。idがunix/winのみ存在します。id:${id}`)}
+        if (!this.isUnify) {throw new Error(`差異modeはありません。idがunix/winのみ存在します。id:${this.id}`)}
         return EolMode[this.#diffNm];
     }
     count(s) {return (s.match(this.#reg) || []).length}
@@ -54,8 +60,9 @@ class EolState {
     static #p={};
     static { defs(this, this.#ids.map(v=>[v, { get() {return (this.#p[v] ??= new this(v))} }])); }
     static get(s) {
-        const totals = EolModes.unifyIds.map(m=>[m, EolMode[m].count(s)]);
-        const kindNum = totals.filter(t=>0<t[1]);
+//        const totals = EolModes.unifyIds.map(m=>[m, EolMode[m].count(s)]);
+        const totals = EolModes.unifyIds.map(m=>[m, EolMode[m].count(s)]).sort((a,b)=>b[1]-a[1]);
+        const kindNum = totals.filter(t=>0<t[1]).length;
         return 0===kindNum ? this.none
             : 1<kindNum ? this.mix
             : ('win'===totals[0][0]) ? this.win
@@ -122,7 +129,7 @@ class EolHandle {
             if (EolDiffHandle.throw===options.diff) {throw new EolDiffThrowHandleError(`期待した改行コードと異なります。統一はされているのでoptions.diff=EolDiffHandle.unifyでEolModeで指定した期待値に置換することも可能です。mode:${mode.id}, state:${state.id}, options:${options}`)}
             return [s.replaceAll(mode.diff.reg, mode.code), state];
         }
-        if (EolState.mix===sate && mode.isUnify) {
+        if (EolState.mix===state && mode.isUnify) {
             if (EolMixHandle.throw===options.mix) {throw new EolMixThrowHandleError(`期待した改行コードと異なります。統一はされているので期待値に置換することも可能です。mode:${mode.id}, state:${state.id}`)}
             return [(EolMixHandle.ignore===options.mix) ? s : this.#toMixUnify(s, mode, options.mix), state];
         }
@@ -130,8 +137,9 @@ class EolHandle {
         return [s, state];
     }
     static #isDiff(mode,state) {return (EolMode.unix===mode && EolState.win===state) || (EolMode.win===mode && EolState.unix===state)}
-    static #toMixUnify(s,mode,mix) {return s.replaceAll(EolMode[this.#getMixReg(mix)].reg, mode.code)}
-    static #getMixReg(mix) {return EolMode[(EolMixHandle.win===mix ? 'win' : 'unix')]}
+    //static #toMixUnify(s,mode,mix) {return s.replaceAll(EolMode[this.#getMixReg(mix)].reg, mode.code)}
+    static #toMixUnify(s,mode,mix) {return s.replaceAll(this.#getMixReg(mix), mode.code)}
+    static #getMixReg(mix) {return EolMode[(EolMixHandle.win===mix ? 'win' : 'unix')].reg}
     #option;
     constructor(option=EolHandleOption.default) {
         if (!(option instanceof EolHandleOption)) {throw new TypeError(`optionはEolHandleOptionインスタンスであるべきです。`)}
@@ -149,6 +157,8 @@ export class Eol {
     constructor(mode, handle) {
         if (!(mode instanceof EolMode)) {throw new TypeError(`modeはEolModeインスタンスであるべきです。`)}
         if (!(handle instanceof EolHandle)) {throw new TypeError(`handleはEolHandleインスタンスであるべきです。`)}
+        this.#mode = mode;
+        this.#handle = handle;
     }
     resolve(s) {
         const [S, state] = this.#handle.handle(s, this.#mode);
