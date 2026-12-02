@@ -40,43 +40,26 @@ export class MetaCharSet {
  * Text 上の現在位置（インデックス）を操作・走査するクラス。
  */
 export class Cursor {
-  #text;
   #str;
+  #eol;
   #pos;
-
-  constructor(text, pos = 0) {
-    if (!(text instanceof Text)) {
-      throw new TypeError('text must be an instance of Text.');
-    }
-    if (!Number.isInteger(pos) || pos < 0 || pos > text.string.length) {
-      throw new RangeError('pos is out of bounds.');
-    }
-    this.#text = text;
-    this.#str = text.string;
+  constructor(str, eol, pos = 0) {
+    if ('string'!==typeof str) {throw new TypeError(`str must be a string.`)}  
+    if ('string'!==typeof eol) {throw new TypeError(`eol must be a string.`)}  
+    if (!Number.isInteger(pos) || pos < 0 || pos > text.string.length) {throw new RangeError('pos is out of bounds.');}
+    this.#str = str;
+    this.#eol = eol;
     this.#pos = pos;
   }
-
-  get text() {
-    return this.#text;
-  }
-
-  get pos() {
-    return this.#pos;
-  }
-
-  get length() {
-    return this.#str.length;
-  }
-
-  get eof() {
-    return this.#pos >= this.#str.length;
-  }
-
+  get str() {return this.#str;}
+  get eol() {return this.#eol;}
+  get pos() {return this.#pos;}
+  get length() {return this.#str.length;}
+  get eof() {return this.#pos >= this.#str.length;}
   peek(offset = 0) {
     const idx = this.#pos + offset;
     return idx >= 0 && idx < this.#str.length ? this.#str[idx] : '';
   }
-
   advance(count = 1) {
     if (!Number.isInteger(count) || count < 0) {
       throw new RangeError('count must be a non-negative integer.');
@@ -84,7 +67,6 @@ export class Cursor {
     this.#pos = Math.min(this.#str.length, this.#pos + count);
     return this.#pos;
   }
-
   moveTo(nextPos) {
     if (!Number.isInteger(nextPos)) {
       throw new TypeError('nextPos must be an integer.');
@@ -92,11 +74,11 @@ export class Cursor {
     this.#pos = Math.max(0, Math.min(this.#str.length, nextPos));
     return this.#pos;
   }
-
   isLineStart() {
-    return this.#pos === 0 || this.#str[this.#pos - 1] === this.#text.LF;
+    //return this.#pos === 0 || this.#str[this.#pos - 1] === this.#text.LF;
+    //return this.#pos === 0 || this.#str[this.#pos - 1] === this.#eol.code;
+    return this.#pos === 0 || this.#str[this.#pos - 1] === this.#eol;
   }
-
   /**
    * 指定位置から指定文字が連続する長さを数える（カーソル位置は変えない）。
    */
@@ -107,24 +89,27 @@ export class Cursor {
     }
     return idx - fromPos;
   }
-
   /**
-   * 指定位置から LF または EOF までの終端インデックスを返す（カーソル位置は変えない）。
+   * 指定位置から 改行 または EOF までの終端インデックスを返す（カーソル位置は変えない）。
    */
   findLineEnd(fromPos = this.#pos) {
-    const lf = this.#text.LF;
+    //const lf = this.#text.LF;
+    //const eol = this.#eol.code;
+    const eol = this.#eol;
     let idx = fromPos;
-    while (idx < this.#str.length && this.#str[idx] !== lf) {
+    while (idx < this.#str.length && this.#str[idx] !== eol) {
       idx++;
     }
     return idx;
   }
 
   /**
-   * 指定インデックスの直後にある LF を跨いだ位置を返す。LF が無ければその位置を返す。
+   * 指定インデックスの直後にある 改行 を跨いだ位置を返す。改行 が無ければその位置を返す。
    */
-  afterNewlineAt(index) {
-    if (index < this.#str.length && this.#str[index] === this.#text.LF) {
+  afterEolAt(index) {
+    //if (index < this.#str.length && this.#str[index] === this.#text.LF) {
+    //if (index < this.#str.length && this.#str[index] === this.#eol.code) {
+    if (index < this.#str.length && this.#str[index] === this.#eol) {
       return index + 1;
     }
     return index;
@@ -163,7 +148,7 @@ export class FrameTokenizer {
 
       const token = this.#parseFrame(cursor, null);
       tokens.push(token);
-      cursor.moveTo(cursor.afterNewlineAt(token.foot.end));
+      cursor.moveTo(cursor.afterEolAt(token.foot.end));
     }
 
     return tokens;
@@ -184,6 +169,8 @@ export class FrameTokenizer {
     return {
       char: head.char,
       len: head.len,
+      start: head.range.start,
+      end: foot.end,
       head: head.range,
       body: { start: bodyStart, end: bodyEnd },
       foot
@@ -224,7 +211,7 @@ export class FrameTokenizer {
   }
 
   #resolveBodyStart(cursor, head) {
-    const nextPos = cursor.afterNewlineAt(head.range.end);
+    const nextPos = cursor.afterEolAt(head.range.end);
     if (nextPos === head.range.end && cursor.eof) {
       throw new FrameSyntaxError('Missing footer fence (reached EOF in header)', head.range.start);
     }
@@ -264,7 +251,7 @@ export class FrameTokenizer {
 
       if (runLen >= MIN_FENCE_LEN) {
         const child = this.#parseFrame(cursor, head.len);
-        cursor.moveTo(cursor.afterNewlineAt(child.foot.end));
+        cursor.moveTo(cursor.afterEolAt(child.foot.end));
         continue;
       }
 

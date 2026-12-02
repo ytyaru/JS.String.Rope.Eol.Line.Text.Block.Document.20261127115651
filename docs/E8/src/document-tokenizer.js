@@ -21,8 +21,8 @@ class DocumentTokenizer {
     *tokenize(str) {
         const iter = this.#f.tokenize(str);
         const t = iter.next();
-        if (0===t?.head.start) {yield new FrameDocToken(t.head.start, t.foot.end, this.#f, t);}
         let s = 0;
+        if (0===t?.head.start) {yield new FrameDocToken(t.head.start, t.foot.end, this.#f, t); s=f.end;}
         for (let t of iter) {
             yield new PlainDocToken(s, t.head.start, this.#b);
             yield new FrameDocToken(t.head.start, t.foot.end, this.#f, t);

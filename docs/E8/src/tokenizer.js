@@ -1,13 +1,15 @@
-import {Eol} from './eol.js';
+import {Eol,EolState,inspect} from './string.inspect.js';
 export class Token {
     constructor(start, end) {this._={}; this._.start=start; this._.end=end;}
     get start() {return this._.start}
     get end() {return this._.end}
+    cut(s) {return s.slice(this._.start, this._.end)}
 }
 export class EolToken extends Token {
     constructor(start, end, num, s) {
         super(start, end);
-        this._.eolNum = eol.count(s.slice(start, end));
+        //this._.eolNum = eol.count(s.slice(start, end));
+        this._.eolNum = eol.count(super.cut(s));
     }
 }
 export class TextToken extends Token {constructor(start, end) {super(start, end);}}
@@ -36,24 +38,4 @@ export class EolTokenizer {
 }
 export class LineTokenizer extends EolTokenizer { constructor(eol) {super(eol,1)} }
 export class BlockTokenizer extends EolTokenizer { constructor(eol) {super(eol,2)} }
-/*
-// Frame
-class FrameTokenizer {
-    constructor(...chars) {// '`', '~', '+', ...
-        
-    }
-    *tokenize(s) {
-        yield* super.tokenize(n,2)
-    }
-}
-// Document = Frame + Block
-class DocumentTokenizer {
-    constructor(eol, ...chars) {
-        this.#eol = eol;
-        this.#f = new FrameTokenzier(...chars);
-    }
-    *tokenize(s) {
-        yield* super.tokenize(n,2)
-    }
-}
-*/
+
