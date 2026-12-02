@@ -63,7 +63,8 @@ export const inspect = (str) => {
     if('string'!==typeof str){throw new TypeError(`sはString値であるべきです。`)}
     if (0===str.length) return EolState.empty;
     if (/^[\s\p{C}]+$/u.test(str)) return EolState.blank;
-    const totals = EolState.unify.map(s=>[s.id, Eol[s.leaf].count(str)]).sort((a,b)=>b[1]-a[1]);
+    //const totals = EolState.unify.map(s=>[s.id, Eol[s.leaf].count(str)]).sort((a,b)=>b[1]-a[1]);
+    const totals = EolState.unify.map(s=>[s.leaf, Eol[s.leaf].count(str)]).sort((a,b)=>b[1]-a[1]);
     const kindNum = totals.filter(t=>0<t[1]).length;
     return EolState[0===kindNum ? 'line' : 1 < kindNum ? 'mix' : totals[0][0]];
 }
