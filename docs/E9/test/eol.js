@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { inspect, EolState, Eol } from "../src/eol.js";
+import { Eol, EolState, inspect, EolHandle, EolDiffHandle, EolMixHandle } from "../src/eol.js";
 test('defined', () => {
     expect(Eol).toBeDefined();
     expect(EolState).toBeDefined();
@@ -102,3 +102,11 @@ describe('inspect(s)', () => {
     });
 });
 
+describe('EolHandle', () => {
+    test('Diff', () => {
+        expect(EolHandle.Diff).toBe(EolDiffHandle);
+    });
+    test('Mix', () => {
+        expect(EolHandle.Mix).toBe(EolMixHandle);
+    });
+});

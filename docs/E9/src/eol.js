@@ -77,7 +77,7 @@ export const inspect = (str) => {
     return EolState[0===kindNum ? 'line' : 1 < kindNum ? 'mix' : totals[0][0]];
 }
 Object.defineProperty(Eol, 'inspect', {value:inspect});
-class EolHandle {
+export class EolHandle {
     #expected; #actual; #method;
     constructor(expected, actual, method) {
         if (!(expected instanceof Eol)) {throw new TypeError(`expected は Eol インスタンスであるべきです。`)}
@@ -92,7 +92,7 @@ class EolHandle {
     get expected() {return this.#expected}
     get actual() {return this.#actual}
 }
-class EolDiffHandle extends EolHandle {
+export class EolDiffHandle extends EolHandle {
     static #unify(expected, actual, s) {return s.replaceAll(Eol[actual.leaf].reg, expected.code)}
     static #throw() {throw new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`)}
     static #UNIFY;
@@ -105,7 +105,7 @@ class EolDiffHandle extends EolHandle {
     get unity() {return (this.#UNIFY ??= new EolDiffHandle(this.expected, this.actual, this.#unify.bind(this)))}
     get throw() {return (this.#THROW ??= new EolDiffHandle(this.expected, this.actual, this.#throw.bind(this)))}
 }
-class EolMixHandle extends EolHandle {
+export class EolMixHandle extends EolHandle {
     static #ignore(expected, actual, s) {return s}
     static #unify(expected, actual, s) {return s.replaceAll(expected.reg, expected.code)}
     static #throw() {throw new EolMixHandleThrowError(`改行コードが混在しています。統一してください。`)}
