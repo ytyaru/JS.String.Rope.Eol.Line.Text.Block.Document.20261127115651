@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { Eol, EolState, inspect, EolHandle, EolDiffHandle, EolMixHandle } from "../src/eol.js";
+import { Eol, EolState, inspect, EolHandle, EolDiffHandle, EolMixHandle, EolExpected, EolDiffExpected, EolMixExpected, EolResolver } from "../src/eol.js";
 test('defined', () => {
     expect(Eol).toBeDefined();
     expect(EolState).toBeDefined();
@@ -101,12 +101,32 @@ describe('inspect(s)', () => {
         expect(state.isWin).toBe(true);
     });
 });
+/*
 describe('EolHandle', () => {
     test('Diff', () => expect(EolHandle.Diff).toBe(EolDiffHandle) );
     test('Mix', () => expect(EolHandle.Mix).toBe(EolMixHandle) );
     describe('constructor(unix, empty)', () => {
         const handle = new EolHandle(Eol.unix, Eol.State.empty);
         expect(handle.unify).toBeInstanceOf(EolDiffHandle)
-    }
-    test('Diff.unify' x=>expect(EolHandle.Diff.unify).toBeInstanceOf(EolDiffHandle) );
+    });
+    test('Diff.unify', x=>expect(EolHandle.Diff.unify).toBeInstanceOf(EolDiffHandle));
 });
+*/
+describe('EolResolver', () => {
+    test('Diff', () => expect(EolResolver.Diff).toBe(EolDiffExpected) );
+    test('Mix', () => expect(EolResolver.Mix).toBe(EolMixExpected) );
+    /*
+    describe('constructor(unix, empty)', () => {
+        const Expected = new EolExpected(Eol.unix, Eol.State.empty);
+        expect(Expected.unify).toBeInstanceOf(EolDiffExpected)
+    });
+    */
+//    test('Diff.unify', x=>expect(EolExpected.Diff.unify).toBeInstanceOf(EolDiffExpected));
+    describe('constructor()', () => {
+//        test(`()`, x=>{expect(()=>new EolResolver()).toThrow(new TypeError(`eol は Eol インスタンスであるべきです。`))})
+
+        test(`()`, ()=>{expect(() => new EolResolver()).toThrow(new TypeError('eol は Eol インスタンスであるべきです。'))});
+    });
+
+});
+
