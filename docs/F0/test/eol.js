@@ -1,11 +1,26 @@
 import { describe, expect, mock, test } from "bun:test";
-import { Eol, EolState, inspect, EolHandle, EolDiffHandle, EolMixHandle, EolExpected, EolDiffExpected, EolMixExpected, EolResolver } from "../src/eol.js";
+import { Eol, EolState, inspect, EolHandle, EolDiffHandle, EolMixHandle, EolExpected, EolDiffExpected, EolMixExpected, EolResolver, EolDiffHandleThrowError, EolMixHandleThrowError } from "../src/eol.js";
+
+const to16 = (str) => [...new TextEncoder().encode(str)]
+  .map((b) => b.toString(16).padStart(2, '0'))
+  .join(' ');
+
 test('defined', () => {
     expect(Eol).toBeDefined();
     expect(EolState).toBeDefined();
     expect(inspect).toBeDefined();
     expect(Eol.inspect).toBeDefined();
 });
+describe('Eol', () => {
+    test('unix', () => {
+        expect(Eol.unix).toBeInstanceOf(Eol);
+        expect(Eol.unix.id).toBe('unix');
+    });
+    test('win', () => {
+        expect(Eol.win).toBeInstanceOf(Eol);
+        expect(Eol.win.id).toBe('win');
+    });
+})
 describe('inspect(s)', () => {
     test('()', () => expect(()=>inspect()).toThrow(new TypeError('sはString値であるべきです。')));
     test('(undefined)', () => expect(()=>inspect(undefined)).toThrow(new TypeError('sはString値であるべきです。')));
@@ -126,6 +141,57 @@ describe('EolResolver', () => {
 //        test(`()`, x=>{expect(()=>new EolResolver()).toThrow(new TypeError(`eol は Eol インスタンスであるべきです。`))})
 
         test(`()`, ()=>{expect(() => new EolResolver()).toThrow(new TypeError('eol は Eol インスタンスであるべきです。'))});
+        test(`(Eol.unix)`, ()=>{expect(new EolResolver(Eol.unix)).toBeInstanceOf(EolResolver)});
+        test(`(Eol.win)`, ()=>{expect(new EolResolver(Eol.win)).toBeInstanceOf(EolResolver)});
+        describe('(Eol.unix)', () => {
+            const r = new EolResolver(Eol.unix);
+            test(`new`, ()=>{expect(r).toBeInstanceOf(EolResolver)});
+            test(`resolve('A\r\n')`, ()=>{
+                const source = 'A\r\n';
+                const expected = 'A\n';
+//                const actual = r.resolve(source);
+                //expect(actual).toBe(expected);
+                expect(()=>r.resolve(source)).toThrow(new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`));
+            });
+            test(`resolve('A\n')`, ()=>{
+                const source = 'A\n';
+                const expected = 'A\n';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+            test(`resolve('A\r')`, ()=>{
+                const source = 'A\r';
+                const expected = 'A\r';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+        });
+        describe('(Eol.win)', () => {
+            const r = new EolResolver(Eol.win);
+            test(`new`, ()=>{expect(r).toBeInstanceOf(EolResolver)});
+            test(`resolve('A\r\n')`, ()=>{
+                const source = 'A\r\n';
+                const expected = 'A\r\n';
+                const actual = r.resolve(source);
+                console.log('actual:', to16(actual));
+                expect(actual).toBe(expected);
+            });
+            test(`resolve('A\n')`, ()=>{
+                const source = 'A\n';
+                const expected = 'A\r\n';
+                //const actual = r.resolve(source);
+                //expect(actual).toBe(expected);
+                expect(()=>r.resolve(source)).toThrow(new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`));
+            })
+            test(`resolve('A\r')`, ()=>{
+                const source = 'A\r';
+                const expected = 'A\r';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+        });
+
+
     });
 
 });

@@ -1,17 +1,18 @@
 const fixed = A => Object.freeze(A.map(a=>Object.freeze(a)));
 const tryS = s => {if('string'!==typeof s){throw new TypeError(`sはString値であるべきです。`)}}
-class EolError extends Error {constructor(m){super(m);this.name='EolError';}}
-class EolStateError extends EolError {constructor(m){super(m);this.name='EolStateError';}}
-class EolHandleError extends EolError {constructor(m){super(m);this.name='EolHandleError';}}
-class EolDiffHandleError extends EolHandleError {constructor(m){super(m);this.name='EolDiffHandleError';}}
-class EolDiffHandleThrowError extends EolDiffHandleError {constructor(m){super(m);this.name='EolDiffHandleThrowError';}}
-class EolMixHandleThrowError extends EolDiffHandleError {constructor(m){super(m);this.name='EolMixHandleThrowError';}}
+export class EolError extends Error {constructor(m){super(m);this.name='EolError';}}
+export class EolStateError extends EolError {constructor(m){super(m);this.name='EolStateError';}}
+export class EolHandleError extends EolError {constructor(m){super(m);this.name='EolHandleError';}}
+export class EolDiffHandleError extends EolHandleError {constructor(m){super(m);this.name='EolDiffHandleError';}}
+export class EolDiffHandleThrowError extends EolDiffHandleError {constructor(m){super(m);this.name='EolDiffHandleThrowError';}}
+export class EolMixHandleThrowError extends EolDiffHandleError {constructor(m){super(m);this.name='EolMixHandleThrowError';}}
 export class Eol {
     static #codes = fixed([
         ['unix', '\n', /(?<!\r)\n/g, '(?<!\\r)\\n'],
         ['win', '\r\n', /\r\n/g, '\\r\\n'],
     ]);
-    static get(id) {return this.#codes.filter(a=>a[0]===id)}
+    //static get(id) {return this.#codes.filter(a=>a[0]===id)}
+    static get(id) {return this.#codes.find(a=>a[0]===id)}
     static has(id) {return !!this.get(id)}
     static getCode(id) {return this.get(id)?.[1]}
     static getReg(id) {return this.get(id)?.[2]}
@@ -82,7 +83,7 @@ export class EolHandle {
     constructor(expected, actual, method) {
         if (!(expected instanceof Eol)) {throw new TypeError(`expected は Eol インスタンスであるべきです。`)}
         if (!(actual instanceof EolState)) {throw new TypeError(`actual は EolState インスタンスであるべきです。`)}
-        if ('function'!==typeof method) {throw new TypeError(`metho は function であるべきです。`)}
+        if ('function'!==typeof method) {throw new TypeError(`metho は function であるべきです。:${method}`)}
         this.#expected = expected;
         this.#actual = actual;
         this.#method = method;
@@ -94,17 +95,26 @@ export class EolHandle {
 }
 export class EolDiffHandle extends EolHandle {
     static #unify(expected, actual, s) {return s.replaceAll(Eol[actual.leaf].reg, expected.code)}
-    static #throw() {throw new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`)}
+    //static #throw() {throw new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`)}
+    //static #throw(expected, actual, s) {if(actual.isUnify && expected.id!==actual.leaf){throw new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`)} return s;}
+    static #throw(expected, actual, s) {
+        console.log('#throw:', { expectedId: expected.id, actualId: actual.id, actualLeaf: actual.leaf, isUnify: actual.isUnify });
+        if(actual.isUnify && expected.id!==actual.leaf){throw new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`)}
+        return s;
+    }
     static #UNIFY;
     static #THROW;
     /*
     static get unity(expected, actual) {return (this.#UNIFY ??= new EolDiffHandle(expected, actual, this.#unify.bind(this)))}
     static get throw(expected, actual) {return (this.#THROW ??= new EolDiffHandle(expected, actual, this.#throw.bind(this)))}
     */
-    static getUnity(expected, actual) {return (this.#UNIFY ??= new EolDiffHandle(expected, actual, this.#unify.bind(this)))}
-    static getThrow(expected, actual) {return (this.#THROW ??= new EolDiffHandle(expected, actual, this.#throw.bind(this)))}
-    #handle;
-    constructor(expected, actual) {super(expected, actual); this.#handle=handle;}
+//    static getUnify(expected, actual) {return (this.#UNIFY ??= new EolDiffHandle(expected, actual, this.#unify.bind(this)))}
+//    static getThrow(expected, actual) {return (this.#THROW ??= new EolDiffHandle(expected, actual, this.#throw.bind(this)))}
+    static getUnify(expected, actual) {return new EolDiffHandle(expected, actual, this.#unify.bind(this))}
+    static getThrow(expected, actual) {return new EolDiffHandle(expected, actual, this.#throw.bind(this))}
+    constructor(expected, actual, method) {super(expected, actual, method)}
+//    #handle;
+//    constructor(expected, actual) {super(expected, actual); this.#handle=handle;}
 //    handle(s) {return this.#handle(expected, actual, s)}
 //    get unity() {return (this.#UNIFY ??= new EolDiffHandle(this.expected, this.actual, this.#unify.bind(this)))}
 //    get throw() {return (this.#THROW ??= new EolDiffHandle(this.expected, this.actual, this.#throw.bind(this)))}
@@ -121,11 +131,17 @@ export class EolMixHandle extends EolHandle {
     static get unity(expected, actual) {return (this.#UNIFY ??= new EolMixHandle(expected, actual, this.#unify.bind(this)))}
     static get throw(expected, actual) {return (this.#THROW ??= new EolMixHandle(expected, actual, this.#throw.bind(this)))}
     */
-    static getIgnore(expected, actual) {return (this.#UNIFY ??= new EolMixHandle(expected, actual, this.#ignore.bind(this)))}
-    static getUnity(expected, actual) {return (this.#UNIFY ??= new EolMixHandle(expected, actual, this.#unify.bind(this)))}
+    /*
+    static getIgnore(expected, actual) {return (this.#IGNORE ??= new EolMixHandle(expected, actual, this.#ignore.bind(this)))}
+    static getUnify(expected, actual) {return (this.#UNIFY ??= new EolMixHandle(expected, actual, this.#unify.bind(this)))}
     static getThrow(expected, actual) {return (this.#THROW ??= new EolMixHandle(expected, actual, this.#throw.bind(this)))}
+    */
+    static getIgnore(expected, actual) {return new EolMixHandle(expected, actual, this.#ignore.bind(this))}
+    static getUnify(expected, actual) {return new EolMixHandle(expected, actual, this.#unify.bind(this))}
+    static getThrow(expected, actual) {return new EolMixHandle(expected, actual, this.#throw.bind(this))}
     #method;
-    constructor(expected, actual, method) {super(expected, actual); this.#method=method;}
+    constructor(expected, actual, method) {super(expected, actual, method);}
+//    constructor(expected, actual, method) {super(expected, actual); this.#method=method;}
 //    get ignore() {return (this.#IGNORE ??= new EolMixHandle(this.expected, this.actual, this.#ignore.bind(this)))}
 //    get unity() {return (this.#UNIFY ??= new EolMixHandle(this.expected, this.actual, this.#unify.bind(this)))}
 //    get throw() {return (this.#THROW ??= new EolMixHandle(this.expected, this.actual, this.#throw.bind(this)))}
@@ -135,9 +151,13 @@ Object.defineProperty(EolHandle, 'Diff', {get(){return EolDiffHandle}});
 Object.defineProperty(EolHandle, 'Mix', {get(){return EolMixHandle}});
 export class EolExpected {
     //#expecteds = Object.freeze('diff.unify diff.throw mix.ignore mix.unify mix.throw'.split(' '));
-    #expecteds = Object.freeze('diff.unify diff.throw mix.ignore mix.unify mix.throw'.split(' '));
+    static #expecteds = Object.freeze('diff.unify diff.throw mix.ignore mix.unify mix.throw'.split(' '));
+    //static get expecteds() {return this.#expecteds}
+    static get expecteds() {return EolExpected.#expecteds}
     static get() {return this.#expecteds}
     static has(id) {return this.#expecteds.includes(id)}
+    static get Diff() {return EolDiffExpected}
+    static get Mix() {return EolMixExpected}
 }
 export class EolDiffExpected extends EolExpected {
     static get unify() {return super.expecteds[0]}
@@ -151,13 +171,15 @@ export class EolMixExpected extends EolExpected {
 export class EolResolver {
     static get Diff() {return EolDiffExpected}
     static get Mix() {return EolMixExpected}
-    #eol; #expecteds; #handles;
+    #eol; #expecteds; #handles; #state;
     constructor(eol, ...expecteds) {
         if (!(eol instanceof Eol)) {throw new TypeError(`eol は Eol インスタンスであるべきです。`)}
         if (!expecteds.every(e=>EolExpected.has(e))) {throw new TypeError(`expectedsは未指定または${EolExpected.expecteds}のいずれかであるべきです。`)}
         if (2 < expecteds.length) {throw new RangeError(`expectedsはDiff系とMix系が1つずつ最大2つまでであるべきです。`)}
-        const diffNum = expecteds.filter(e=>/^diff\./.test(e));
-        if (0===diffNum) {handles.push(EolDiffExpected.throw)}
+        const diffNum = expecteds.filter(e=>/^diff\./.test(e)).length;
+        console.log('diffNum:', diffNum);
+        //if (0===diffNum) {expecteds.push(EolDiffExpected.throw)}
+        if (0===diffNum) {expecteds.push(EolExpected.Diff.throw)}
         if (1 < diffNum) {throw new RangeError(`expectednsに指定するDiff系は1つまでであるべきです。`)}
         if (1 < expecteds.filter(e=>/^mix\./.test(e))) {throw new RangeError(`expectedsに指定するMix系は1つまでであるべきです。`)}
         this.#eol = eol;
@@ -165,17 +187,32 @@ export class EolResolver {
     }
     resolve(s) {
         const state = Eol.inspect(s);
-        this.#handles ??= this.#expecteds.map(e=>this.#toHandle(e, state));
+        //this.#handles ??= this.#expecteds.map(e=>this.#toHandle(e, state));
+        this.#handles = this.#expecteds.map(e=>this.#toHandle(e, state));
+        console.log('this.#handles:', this.#handles);
         return this.#handles.reduce((s,h)=>h.handle(s), s);
     }
     #toHandle(expected, state) {
-        return expected===EolExpected.diff.unify ? EolDiffHandle.getUnify(this.#eol, state)
-             : expected===EolExpected.diff.throw ? EolDiffHandle.getThrow(this.#eol, state)
-             : expected===EolExpected.mix.ignore ? EolMixHandle.getIgnore(this.#eol, state)
-             : expected===EolExpected.mix.unify ? EolMixHandle.getUnify(this.#eol, state)
-             : expected===EolExpected.mix.throw ? EolMixHandle.getThrow(this.#eol, state)
+        return expected===EolExpected.Diff.unify ? EolDiffHandle.getUnify(this.#eol, state)
+             : expected===EolExpected.Diff.throw ? EolDiffHandle.getThrow(this.#eol, state)
+             : expected===EolExpected.Mix.ignore ? EolMixHandle.getIgnore(this.#eol, state)
+             : expected===EolExpected.Mix.unify ? EolMixHandle.getUnify(this.#eol, state)
+             : expected===EolExpected.Mix.throw ? EolMixHandle.getThrow(this.#eol, state)
              : null;
     }
+    /*
+    #toHandle(expected, state) {
+        // 期待する改行コードと実際の改行コードが一致している場合は diff 処理をしない
+        return (expected.startsWith('diff.') && state.isUnify && state.leaf === this.#eol.id) ? null
+             : expected===EolExpected.Diff.unify ? EolDiffHandle.getUnify(this.#eol, state)
+             : expected===EolExpected.Diff.throw ? EolDiffHandle.getThrow(this.#eol, state)
+             : expected===EolExpected.Mix.ignore ? EolMixHandle.getIgnore(this.#eol, state)
+             : expected===EolExpected.Mix.unify ? EolMixHandle.getUnify(this.#eol, state)
+             : expected===EolExpected.Mix.throw ? EolMixHandle.getThrow(this.#eol, state)
+             : null;
+    }
+    */
+//    get state() {return this.#state}
 }
 /*
 export class EolResolver {
