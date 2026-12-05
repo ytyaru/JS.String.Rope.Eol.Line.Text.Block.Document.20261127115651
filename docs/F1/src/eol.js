@@ -113,17 +113,26 @@ export class EolDiffHandle extends EolHandle {
     static has(t) { return this.types.includes(t); }
     static get Unify() { return EolDiffUnifyHandle; }
     static get Throw() { return EolDiffThrowHandle; }
+    static _isDiff(expected, actual) {return (actual.isUnify && expected.id!==actual.leaf)}
+    static _method(expected, actual, s, method) {return this._isDiff(expected, actual) ? method(expected, actual, s) : s;}
     constructor(expected, actual, method) {super(expected, actual, method)}
+//    get _isDiff() {return (this.actual.isUnify && this.expected.id!==this.actual.leaf)}
+//    _method(expected, actual, s, method) {return this._isDiff ? method(expected, actual, s) : s;}
 }
 export class EolDiffUnifyHandle extends EolDiffHandle {
-    static #method(expected, actual, s) {return s.replaceAll(Eol[actual.leaf].reg, expected.code)}
+    //static #method(expected, actual, s) {return (actual.isUnify) ? s.replaceAll(Eol[actual.leaf].reg, expected.code)}
+    static #core(expected, actual, s) {return s.replaceAll(Eol[actual.leaf].reg, expected.code)}
+    static #method(expected, actual, s) {return EolDiffHandle._method(expected, actual, s, this.#core.bind(this))}
+    //constructor(expected, actual) {super(expected, actual, EolDiffUnifyHandle.#method.bind(EolDiffUnifyHandle))}
     constructor(expected, actual) {super(expected, actual, EolDiffUnifyHandle.#method.bind(EolDiffUnifyHandle))}
+    //constructor(expected, actual) {super(expected, actual, EolDiffHandle._method(expected, actual, s, EolDiffUnifyHandle.#method.bind(EolDiffUnifyHandle)).bind(EolDiffUnifyHandle)}
 }
 export class EolDiffThrowHandle extends EolDiffHandle {
-    static #method(expected, actual, s) {
-        if(actual.isUnify && expected.id!==actual.leaf){throw new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`)}
-        return s;
-    }
+    static #core(expected, actual, s) {throw new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`)}
+    static #method(expected, actual, s) {return EolDiffHandle._method(expected, actual, s, this.#core.bind(this))}
+//        if(actual.isUnify && expected.id!==actual.leaf){throw new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`)}
+//        return s;
+//    }
     constructor(expected, actual) {super(expected, actual, EolDiffThrowHandle.#method.bind(EolDiffThrowHandle))}
 }
 export class EolMixHandle extends EolHandle {
@@ -139,6 +148,7 @@ export class EolMixHandle extends EolHandle {
     static get Ignore() { return EolMixIgnoreHandle; }
     static get Unify() { return EolMixUnifyHandle; }
     static get Throw() { return EolMixThrowHandle; }
+    static _method(expected, actual, s, method) {return actual.isMix ? method(expected, actual, s) : s;}
     constructor(expected, actual, method) {super(expected, actual, method);}
 }
 export class EolMixIgnoreHandle extends EolMixHandle {
@@ -146,14 +156,19 @@ export class EolMixIgnoreHandle extends EolMixHandle {
     constructor(expected, actual) {super(expected, actual, EolMixIgnoreHandle.#method.bind(EolMixIgnoreHandle))}
 }
 export class EolMixUnifyHandle extends EolMixHandle {
-    static #method(expected, actual, s) {return s.replaceAll(Eol[actual.leaf].reg, expected.code)}
+    //static #core(expected, actual, s) {return s.replaceAll(Eol[actual.leaf].reg, expected.code)}
+    static #core(expected, actual, s) {return s.replaceAll(expected.diff.reg, expected.code)}
+
+    static #method(expected, actual, s) {return EolMixHandle(expected, actual, s, this.#core.bind(this))}
     constructor(expected, actual) {super(expected, actual, EolMixUnifyHandle.#method.bind(EolMixUnifyHandle))}
 }
 export class EolMixThrowHandle extends EolMixHandle {
-    static #method(expected, actual, s) {
-        if(actual.isMix){throw new EolMixHandleThrowError(`改行コードが混在しています。統一してください。`)}
-        return s;
-    }
+    static #core(expected, actual, s) {throw new EolMixHandleThrowError(`改行コードが混在しています。統一してください。`)}
+    static #method(expected, actual, s) {return EolMixHandle._method(expected, actual, s, this.#core.bind(this))}
+//    static #method(expected, actual, s) {
+//        if(actual.isMix){throw new EolMixHandleThrowError(`改行コードが混在しています。統一してください。`)}
+//        return s;
+//    }
     constructor(expected, actual) {super(expected, actual, EolMixThrowHandle.#method.bind(EolMixThrowHandle))}
 }
 export class EolResolver {
@@ -161,12 +176,13 @@ export class EolResolver {
     #eol; #handleTypes; #handles; #state;
     constructor(eol, ...handleTypes) {
         if (!(eol instanceof Eol)) {throw new TypeError(`eol は Eol インスタンスであるべきです。`)}
-        if (!handleTypes.every(t=>EolHandle.has(t))) {throw new TypeError(`handleTypesは未指定または${EolHandle.types.map(t=>t.name)}のいずれかであるべきです。`)}
+        if (!handleTypes.every(t=>EolHandle.has(t))) {throw new TypeError(`handleTypesは未指定または${EolHandle.types.map(t=>t.name)}のいずれかであるべきです。:${handleTypes}`)}
         if (2 < handleTypes.length) {throw new RangeError(`handleTypesはDiff系とMix系が1つずつ最大2つまでであるべきです。`)}
         const diffNum = handleTypes.filter(t=>EolDiffHandle.has(t)).length;
         const mixNum = handleTypes.filter(t=>EolMixHandle.has(t)).length;
         console.log('diffNum:', diffNum);
         if (0===diffNum) {handleTypes.push(EolHandle.Diff.Throw)}
+        if (0===mixNum) {handleTypes.push(EolHandle.Mix.Ignore)}
         if (1 < diffNum) {throw new RangeError(`handleTypesに指定するDiff系は1つまでであるべきです。`)}
         if (1 < mixNum) {throw new RangeError(`handleTypesに指定するMix系は1つまでであるべきです。`)}
         this.#eol = eol;
