@@ -1,4 +1,4 @@
-import {Eol,EolState,inspect} from './eol.js';
+import {Eol} from './eol.js';
 export class Token {
     constructor(start, end) {this._={}; this._.start=start; this._.end=end;}
     get start() {return this._.start}
