@@ -193,6 +193,13 @@ describe('EolResolver', () => {
                 const actual = r.resolve(source);
                 expect(actual).toBe(expected);
             })
+            test(`resolve('A\nB\r\n')`, ()=>{
+                const source = 'A\nB\r\n';
+                expect(()=>r.resolve(source)).toThrow(new EolMixHandleThrowError(`改行コードが混在しています。統一してください。`));
+//                const expected = 'A\nB\n';
+//                const actual = r.resolve(source);
+//                expect(actual).toBe(expected);
+            })
         });
         describe('(Eol.unix, Eol.Handle.Mix.Unify)', () => {
             const r = new Eol.Resolver(Eol.unix, Eol.Handle.Mix.Unify);
@@ -223,8 +230,48 @@ describe('EolResolver', () => {
                 expect(actual).toBe(expected);
             })
         });
-
-
+        describe('(Eol.unix, Eol.Handle.Diff.Unify, Eol.Handle.Mix.Ignore)', () => {
+            const r = new Eol.Resolver(Eol.unix, Eol.Handle.Diff.Unify, Eol.Handle.Mix.Ignore);
+            test(`new`, ()=>{expect(r).toBeInstanceOf(EolResolver)});
+            test(`resolve('A\r\n')`, ()=>{
+                const source = 'A\r\n';
+                const expected = 'A\n';
+                //expect(()=>r.resolve(source)).toThrow(new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`));
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            });
+            test(`resolve('A\n')`, ()=>{
+                const source = 'A\n';
+                const expected = 'A\n';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+            test(`resolve('A\r')`, ()=>{
+                const source = 'A\r';
+                const expected = 'A\r';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+            test(`resolve('A\nB\r\n')`, ()=>{
+                const source = 'A\nB\r\n';
+//                expect(()=>r.resolve(source)).toThrow(new EolMixHandleThrowError(`改行コードが混在しています。統一してください。`));
+//                const expected = 'A\nB\n';
+                const expected = 'A\nB\r\n';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+        });
+        describe('(Eol.unix, 同系統複数)', () => {
+            test(`(Eol.Handle.Diff.Unify, Eol.Handle.Diff.Throw)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Diff.Unify, Eol.Handle.Diff.Throw)).toThrow(new RangeError(`handleTypesに指定するEolDiffHandle系は1つまでであるべきです。`)));
+            test(`(Eol.Handle.Diff.Unify, Eol.Handle.Diff.Unify)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Diff.Unify, Eol.Handle.Diff.Unify)).toThrow(new RangeError(`handleTypesに指定するEolDiffHandle系は1つまでであるべきです。`)));
+            test(`(Eol.Handle.Diff.Throw, Eol.Handle.Diff.Throw)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Diff.Throw, Eol.Handle.Diff.Throw)).toThrow(new RangeError(`handleTypesに指定するEolDiffHandle系は1つまでであるべきです。`)));
+            test(`(Eol.Handle.Mix.Ignore, Eol.Handle.Mix.Ignore)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Mix.Ignore, Eol.Handle.Mix.Ignore)).toThrow(new RangeError(`handleTypesに指定するEolMixHandle系は1つまでであるべきです。`)));
+            test(`(Eol.Handle.Mix.Ignore, Eol.Handle.Mix.Unify)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Mix.Ignore, Eol.Handle.Mix.Unify)).toThrow(new RangeError(`handleTypesに指定するEolMixHandle系は1つまでであるべきです。`)));
+            test(`(Eol.Handle.Mix.Ignore, Eol.Handle.Mix.Throw)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Mix.Ignore, Eol.Handle.Mix.Throw)).toThrow(new RangeError(`handleTypesに指定するEolMixHandle系は1つまでであるべきです。`)));
+            test(`(Eol.Handle.Mix.Unify, Eol.Handle.Mix.Unify)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Mix.Unify, Eol.Handle.Mix.Throw)).toThrow(new RangeError(`handleTypesに指定するEolMixHandle系は1つまでであるべきです。`)));
+            test(`(Eol.Handle.Mix.Unify, Eol.Handle.Mix.Throw)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Mix.Unify, Eol.Handle.Mix.Throw)).toThrow(new RangeError(`handleTypesに指定するEolMixHandle系は1つまでであるべきです。`)));
+            test(`(Eol.Handle.Mix.Throw, Eol.Handle.Mix.Throw)`, ()=>expect(()=>new Eol.Resolver(Eol.unix, Eol.Handle.Mix.Throw, Eol.Handle.Mix.Throw)).toThrow(new RangeError(`handleTypesに指定するEolMixHandle系は1つまでであるべきです。`)));
+        });
 
     });
 
