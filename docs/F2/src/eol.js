@@ -97,7 +97,7 @@ export class EolHandle {
     constructor(expected, actual, method) {
         if (!(expected instanceof Eol)) {throw new TypeError(`expected は Eol インスタンスであるべきです。`)}
         if (!(actual instanceof EolState)) {throw new TypeError(`actual は EolState インスタンスであるべきです。`)}
-        if ('function'!==typeof method) {throw new TypeError(`metho は function であるべきです。:${method}`)}
+        if ('function'!==typeof method) {throw new TypeError(`method は function であるべきです。:${method}`)}
         this.#expected = expected;
         this.#actual = actual;
         this.#method = method;
@@ -155,8 +155,7 @@ export class EolMixIgnoreHandle extends EolMixHandle {
 }
 export class EolMixUnifyHandle extends EolMixHandle {
     static #core(expected, actual, s) {return s.replaceAll(expected.diff.reg, expected.code)}
-
-    static #method(expected, actual, s) {return EolMixHandle(expected, actual, s, this.#core.bind(this))}
+    static #method(expected, actual, s) {return EolMixHandle._method(expected, actual, s, this.#core.bind(this))}
     constructor(expected, actual) {super(expected, actual, EolMixUnifyHandle.#method.bind(EolMixUnifyHandle))}
 }
 export class EolMixThrowHandle extends EolMixHandle {

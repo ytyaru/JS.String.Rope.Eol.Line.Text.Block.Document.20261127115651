@@ -9,6 +9,11 @@ test('defined', () => {
     expect(Eol).toBeDefined();
     expect(EolState).toBeDefined();
     expect(Eol.inspect).toBeDefined();
+    expect(Eol.unix).toBeInstanceOf(Eol);
+    expect(Eol.win).toBeInstanceOf(Eol);
+    expect(Eol.State).toBe(EolState);
+    expect(Eol.Handle).toBe(EolHandle);
+    expect(Eol.Resolver).toBe(EolResolver);
 });
 describe('Eol', () => {
     test('unix', () => {
@@ -166,8 +171,8 @@ describe('EolResolver', () => {
                 expect(actual).toBe(expected);
             })
         });
-        describe('(Eol.unix, EolResolver.Handle.Diff.unify)', () => {
-            const r = new EolResolver(Eol.unix, EolResolver.Handle.Diff.Unify);
+        describe('(Eol.unix, Eol.Handle.Diff.Unify)', () => {
+            const r = new Eol.Resolver(Eol.unix, Eol.Handle.Diff.Unify);
             test(`new`, ()=>{expect(r).toBeInstanceOf(EolResolver)});
             test(`resolve('A\r\n')`, ()=>{
                 const source = 'A\r\n';
@@ -189,6 +194,36 @@ describe('EolResolver', () => {
                 expect(actual).toBe(expected);
             })
         });
+        describe('(Eol.unix, Eol.Handle.Mix.Unify)', () => {
+            const r = new Eol.Resolver(Eol.unix, Eol.Handle.Mix.Unify);
+            test(`new`, ()=>{expect(r).toBeInstanceOf(EolResolver)});
+            test(`resolve('A\r\n')`, ()=>{
+                const source = 'A\r\n';
+                const expected = 'A\n';
+                expect(()=>r.resolve(source)).toThrow(new EolDiffHandleThrowError(`期待する改行コードでない別の改行コードで統一されています。`));
+//                const actual = r.resolve(source);
+//                expect(actual).toBe(expected);
+            });
+            test(`resolve('A\n')`, ()=>{
+                const source = 'A\n';
+                const expected = 'A\n';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+            test(`resolve('A\r')`, ()=>{
+                const source = 'A\r';
+                const expected = 'A\r';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+            test(`resolve('A\nB\r\n')`, ()=>{
+                const source = 'A\nB\r\n';
+                const expected = 'A\nB\n';
+                const actual = r.resolve(source);
+                expect(actual).toBe(expected);
+            })
+        });
+
 
 
     });
