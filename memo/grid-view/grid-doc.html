@@ -1,0 +1,95 @@
+<html lang="ja">
+<head>
+<style>
+:root {
+    --font-size: 16px;
+}
+* {
+/*body {*/
+    font-size: var(--font-size);
+    letter-space:0em;
+    line-height:1em;
+    padding:0;
+    margin:0;
+    /*
+    */
+}
+/*
+h1 {font-size: calc(var(--font-size) * 2)}
+h2 {font-size: calc(var(--font-size) * 1.75)}
+h3 {font-size: calc(var(--font-size) * 1.5)}
+h4 {font-size: calc(var(--font-size) * 1.25)}
+*/
+/*
+h1 {font-size: calc(var(--font-size) * 2.5)}
+h2 {font-size: calc(var(--font-size) * 2.25)}
+h3 {font-size: calc(var(--font-size) * 2)}
+h4 {font-size: calc(var(--font-size) * 1.75)}
+h5 {font-size: calc(var(--font-size) * 1.5)}
+h6 {font-size: calc(var(--font-size) * 1.25)}
+*/
+h1 {font-size: calc(var(--font-size) * 2.5); margin-block-end: var(--font-size);}
+h2 {font-size: calc(var(--font-size) * 2.25); margin-block-end: var(--font-size);}
+h3 {font-size: calc(var(--font-size) * 2); margin-block-end: var(--font-size);}
+h4 {font-size: calc(var(--font-size) * 1.75); margin-block-end: var(--font-size);}
+h5 {font-size: calc(var(--font-size) * 1.5); margin-block-end: var(--font-size);}
+h6 {font-size: calc(var(--font-size) * 1.25); margin-block-end: var(--font-size);}
+
+p {padding:0;margin:0;}
+p + p {margin-block-start: 0.5em;}
+p.quad {font-size: calc(var(--font-size) * 0.5);}
+p.quad + p.quad {margin-block-start: calc(var(--font-size) * 0.5);}
+rt {font-size: calc(var(--font-size) * 0.5);}
+small {font-size: calc(var(--font-size) * 0.75);}
+
+span.warichu {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: space-between;
+  /* 親のフォントサイズ（1em）内に2行を収める */
+  height: 1em;
+  vertical-align: text-top;
+  font-size: 0.5em;
+  line-height: 1;
+  text-align: left;
+}
+span.warichu-line {
+  display: block;
+  line-height: 1;
+  font-size: inherit;
+}
+
+
+</style>
+</head>
+<body>
+<h1>見出し１</h1>
+<h2>見出し２</h2>
+<h3>見出し３</h3>
+<h4>見出し４</h4>
+<h5>見出し５</h5>
+<h6>見出し６</h6>
+<p>これは本文です。</p>
+<p>これは本文です。</p>
+<p>第三段落中第一形式段落。<br>
+第三段落中第二形式段落。<br>
+第三段落中第三形式段落。</p>
+<p>自動折返し字の行間はどうなるか確認する。brや自動折返し時は行間ゼロ。段落時は1.5em。CSSで設定した通り。１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０１２３４５６７８９０</p>
+
+<p class="quad">これは小さく表示されるはず。</p>
+<p class="quad">これは小さく表示されるはず。</p>
+
+<p>段落内に任意で割注を記述できる。［<span class="warichu"><span class="warichu-line">ここが割中の一行目。</span><span class="warichu-line">ここが割中の二行目。</span></span>］。以上。</p>
+
+<p>［<span class="warichu"><span class="warichu-line">ここが割注の一行目。</span><span class="warichu-line">ここが割注の二行目。</span></span>］</p>
+
+<small>smallのサイズ確認。</small>
+<ruby>漢字<rt>かんじ</rt></ruby>
+<!--
+<p>
+  テキスト
+  <div>ボックス</div>
+</p>
+-->
+</body>
+</html>

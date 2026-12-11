@@ -1,0 +1,21 @@
+<style>
+.text {
+  font-size: 16px;
+  line-height: 1.8;
+}
+.warichu {
+  display: inline-block;
+  vertical-align: middle; /* 本文の行中央に合わせる */
+  font-size: 0.5em;      /* 2行合わせても1行分の高さに収まりやすくする */
+  line-height: 1em;      /* 行間を詰める */
+  text-align: middle;
+}
+.warichu-line {
+  display: block;
+  white-space: nowrap;    /* 1行・2行の区切りを勝手に折り返させない */
+}
+</style>
+
+<p class="text">
+  段落内に任意で割注を記述できる。［<span class="warichu"><span class="warichu-line">ここが割注の一行目。</span><span class="warichu-line">ここが割注の二行目。</span></span>］。以上。
+</p>

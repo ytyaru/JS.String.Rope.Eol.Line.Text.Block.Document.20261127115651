@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>カスタム組版ビューア（Canvas）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+    background: #181a1f;
+    color: #e6e8ef;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+    align-items: center;
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    background: #232730;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  select, button {
+    background: #2f3542;
+    color: #f3f4f8;
+    border: 1px solid #464e61;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { background: #3b4354; }
+  .stage-wrap {
+    display: flex;
+    justify-content: flex-start;
+    align-items: flex-start;
+    overflow: auto;
+  }
+  .viewer-frame {
+    position: relative;
+    overflow: hidden;
+    background: #faf8f2;
+    color: #1b1d21;
+    border: 2px solid #5c667a;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  canvas {
+    display: block;
+  }
+  .nav-bar {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<div class="controls">
+  <label>
+    基準サイズ(px):
+    <select id="baseSizeSelect"></select>
+  </label>
+
+  <label>
+    画面幅(×基準):
+    <select id="colsMultSelect"></select>
+  </label>
+
+  <label>
+    画面高(×基準):
+    <select id="rowsMultSelect"></select>
+  </label>
+
+  <label>
+    文字方向:
+    <select id="writingModeSelect">
+      <option value="horizontal">横書き</option>
+      <option value="vertical">縦書き</option>
+    </select>
+  </label>
+
+  <label>
+    送り方式:
+    <select id="navModeSelect">
+      <option value="scroll">スクロール（行高単位）</option>
+      <option value="page">ページ送り</option>
+    </select>
+  </label>
+</div>
+
+<div class="stage-wrap">
+  <div>
+    <div id="viewerFrame" class="viewer-frame">
+      <canvas id="canvas"></canvas>
+    </div>
+    <div class="nav-bar">
+      <button id="prevBtn">前へ</button>
+      <button id="nextBtn">次へ</button>
+      <span id="statusText"></span>
+    </div>
+  </div>
+</div>
+
+<script>
+// 許可された倍率（0.25刻み・9種類）
+const ALLOWED_SCALES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5];
+
+// トークン定義:
+// text: 文字列, scale: 倍率, ruby: ルビ文字列（任意）
+const SAMPLE_TOKENS = [
+  { text: "これは", scale: 1 },
+  { text: "独自組版", scale: 1.5, ruby: "どくじくみはん" },
+  { text: "のテスト文章です。", scale: 1 },
+  { text: "1.5倍文字", scale: 1.5 },
+  { text: "や", scale: 1 },
+  { text: "漢字", scale: 1, ruby: "かんじ" },
+  { text: "、", scale: 1 },
+  { text: "小さな注記", scale: 0.75 },
+  { text: "と", scale: 1 },
+  { text: "強調", scale: 1.75, ruby: "きょうちょう" },
+  { text: "が同じ行に混在しても、行高ユニット単位で折り返しと送りを制御します。", scale: 1 },
+  { text: "改行や", scale: 1 },
+  { text: "ルビ付き語句", scale: 1.25, ruby: "るびつきごく" },
+  { text: "を交えながら、横書き・縦書きの両方で表示を確認できます。", scale: 1 },
+  { text: "スクロール時は1行高ずつ動き、ページ送り時は画面内に収まる行数単位で進みます。", scale: 1 },
+  { text: "さらに長い文章が続くと自動的に次の行・次のページへ折り返されます。", scale: 1 }
+];
+
+// 状態
+let state = {
+  baseSize: 16,          // 12以上の偶数（初期16）
+  colsMult: 24,          // 画面幅 = baseSize * colsMult
+  rowsMult: 18,          // 画面高 = baseSize * rowsMult
+  writingMode: "horizontal", // "horizontal" | "vertical"
+  navMode: "scroll",     // "scroll" | "page"
+  offsetUnits: 0         // 現在の行高ユニット位置
+};
+
+const baseSizeSelect = document.getElementById("baseSizeSelect");
+const colsMultSelect = document.getElementById("colsMultSelect");
+const rowsMultSelect = document.getElementById("rowsMultSelect");
+const writingModeSelect = document.getElementById("writingModeSelect");
+const navModeSelect = document.getElementById("navModeSelect");
+const viewerFrame = document.getElementById("viewerFrame");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const statusText = document.getElementById("statusText");
+
+function initControls() {
+  // 12〜32の偶数
+  for (let px = 12; px <= 32; px += 2) {
+    const opt = document.createElement("option");
+    opt.value = px;
+    opt.textContent = `${px}px`;
+    if (px === state.baseSize) opt.selected = true;
+    baseSizeSelect.appendChild(opt);
+  }
+  // 画面幅・高の倍率選択肢（基準サイズの整数倍）
+  for (let m = 12; m <= 40; m += 2) {
+    const cOpt = document.createElement("option");
+    cOpt.value = m;
+    cOpt.textContent = `${m}倍`;
+    if (m === state.colsMult) cOpt.selected = true;
+    colsMultSelect.appendChild(cOpt);
+
+    const rOpt = document.createElement("option");
+    rOpt.value = m;
+    rOpt.textContent = `${m}倍`;
+    if (m === state.rowsMult) rOpt.selected = true;
+    rowsMultSelect.appendChild(rOpt);
+  }
+
+  baseSizeSelect.addEventListener("change", () => {
+    state.baseSize = Number(baseSizeSelect.value);
+    state.offsetUnits = 0;
+    render();
+  });
+  colsMultSelect.addEventListener("change", () => {
+    state.colsMult = Number(colsMultSelect.value);
+    state.offsetUnits = 0;
+    render();
+  });
+  rowsMultSelect.addEventListener("change", () => {
+    state.rowsMult = Number(rowsMultSelect.value);
+    state.offsetUnits = 0;
+    render();
+  });
+  writingModeSelect.addEventListener("change", () => {
+    state.writingMode = writingModeSelect.value;
+    state.offsetUnits = 0;
+    render();
+  });
+  navModeSelect.addEventListener("change", () => {
+    state.navMode = navModeSelect.value;
+    state.offsetUnits = 0;
+    render();
+  });
+
+  document.getElementById("prevBtn").addEventListener("click", () => step(-1));
+  document.getElementById("nextBtn").addEventListener("click", () => step(1));
+
+  // ホイール操作も行高ユニット単位にスナップ
+  viewerFrame.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const dir = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) > 0 ? 1 : -1;
+    step(dir);
+  }, { passive: false });
+}
+
+function normalizeScale(scale) {
+  return ALLOWED_SCALES.includes(scale) ? scale : 1;
+}
+
+// トークンを1文字単位のグリフ要素へ分解
+function buildGlyphs() {
+  const glyphs = [];
+  for (const tok of SAMPLE_TOKENS) {
+    const scale = normalizeScale(tok.scale);
+    const chars = Array.from(tok.text);
+    const rubyChars = tok.ruby ? Array.from(tok.ruby) : null;
+    chars.forEach((ch, idx) => {
+      // ルビがある場合は先頭文字等に割り当て（簡易デモ）
+      const ruby = rubyChars && idx === 0 ? tok.ruby : null;
+      glyphs.push({ ch, scale, ruby });
+    });
+  }
+  return glyphs;
+}
+
+// 1行ユニットの高さ（px）：基準サイズの2倍を基本行高ユニットとする
+function getLineUnitPx() {
+  return state.baseSize * 2;
+}
+
+// 画面に収まる行数（= 1ページあたりの行高ユニット数）
+function getVisibleLinesCount(widthPx, heightPx, lineUnitPx) {
+  const mainAxisLength = state.writingMode === "horizontal" ? heightPx : widthPx;
+  return Math.max(1, Math.floor(mainAxisLength / lineUnitPx));
+}
+
+// 行（レーン）へ折り返し配置する
+function layoutLines(glyphs, widthPx, heightPx, lineUnitPx) {
+  const isHoriz = state.writingMode === "horizontal";
+  const advanceLimit = isHoriz ? widthPx : heightPx;
+  const lines = [[]];
+  let currentAdvance = 0;
+
+  for (const g of glyphs) {
+    const fontPx = state.baseSize * g.scale;
+    ctx.font = `${fontPx}px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`;
+    // 1文字あたりの送り幅（縦書き時は文字サイズ基準、横書き時は実測幅）
+    const stepAdvance = isHoriz
+      ? Math.max(ctx.measureText(g.ch).width, fontPx * 0.6)
+      : fontPx;
+
+    if (currentAdvance + stepAdvance > advanceLimit && lines[lines.length - 1].length > 0) {
+      lines.push([]);
+      currentAdvance = 0;
+    }
+
+    lines[lines.length - 1].push({
+      ...g,
+      fontPx,
+      advance: currentAdvance,
+      stepAdvance
+    });
+    currentAdvance += stepAdvance;
+  }
+
+  return lines;
+}
+
+function step(direction) {
+  const widthPx = state.baseSize * state.colsMult;
+  const heightPx = state.baseSize * state.rowsMult;
+  const lineUnitPx = getLineUnitPx();
+  const visibleLines = getVisibleLinesCount(widthPx, heightPx, lineUnitPx);
+  const glyphs = buildGlyphs();
+  const totalLines = layoutLines(glyphs, widthPx, heightPx, lineUnitPx).length;
+
+  const deltaUnits = state.navMode === "page" ? visibleLines : 1;
+  const maxOffset = Math.max(0, totalLines - visibleLines);
+  state.offsetUnits = Math.min(maxOffset, Math.max(0, state.offsetUnits + direction * deltaUnits));
+  render();
+}
+
+function render() {
+  const widthPx = state.baseSize * state.colsMult;
+  const heightPx = state.baseSize * state.rowsMult;
+  const dpr = window.devicePixelRatio || 1;
+  const lineUnitPx = getLineUnitPx();
+  const visibleLines = getVisibleLinesCount(widthPx, heightPx, lineUnitPx);
+
+  viewerFrame.style.width = `${widthPx}px`;
+  viewerFrame.style.height = `${heightPx}px`;
+
+  canvas.width = Math.round(widthPx * dpr);
+  canvas.height = Math.round(heightPx * dpr);
+  canvas.style.width = `${widthPx}px`;
+  canvas.style.height = `${heightPx}px`;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, widthPx, heightPx);
+  ctx.fillStyle = "#faf8f2";
+  ctx.fillRect(0, 0, widthPx, heightPx);
+
+  const glyphs = buildGlyphs();
+  const lines = layoutLines(glyphs, widthPx, heightPx, lineUnitPx);
+  const totalLines = lines.length;
+  const maxOffset = Math.max(0, totalLines - visibleLines);
+  if (state.offsetUnits > maxOffset) state.offsetUnits = maxOffset;
+
+  const startLine = state.offsetUnits;
+  const endLine = Math.min(totalLines, startLine + visibleLines);
+  const isHoriz = state.writingMode === "horizontal";
+
+  ctx.fillStyle = "#1b1d21";
+  ctx.textBaseline = "middle";
+
+  for (let i = startLine; i < endLine; i++) {
+    const laneIndex = i - startLine;
+    const line = lines[i];
+
+    for (const item of line) {
+      ctx.font = `${item.fontPx}px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`;
+
+      if (isHoriz) {
+        const x = item.advance;
+        const y = laneIndex * lineUnitPx + lineUnitPx * 0.58;
+        ctx.textAlign = "left";
+        ctx.fillText(item.ch, x, y);
+
+        if (item.ruby) {
+          const rubyPx = Math.max(10, Math.round(state.baseSize * 0.5));
+          ctx.font = `${rubyPx}px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`;
+          ctx.fillText(item.ruby, x, laneIndex * lineUnitPx + rubyPx * 0.65);
+        }
+      } else {
+        // 縦書き：右端（widthPx - lineUnitPx）から左方向へ列を進める
+        const colCenterX = widthPx - (laneIndex + 0.5) * lineUnitPx;
+        const y = item.advance + item.stepAdvance * 0.5;
+        ctx.textAlign = "center";
+        ctx.fillText(item.ch, colCenterX, y);
+
+        if (item.ruby) {
+          const rubyPx = Math.max(10, Math.round(state.baseSize * 0.5));
+          ctx.font = `${rubyPx}px "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif`;
+          const rChars = Array.from(item.ruby);
+          const rubyX = colCenterX + lineUnitPx * 0.36;
+          rChars.forEach((rc, rIdx) => {
+            ctx.fillText(rc, rubyX, item.advance + (rIdx + 0.5) * rubyPx);
+          });
+        }
+      }
+    }
+  }
+
+  const currentPage = Math.floor(state.offsetUnits / visibleLines) + 1;
+  const totalPages = Math.max(1, Math.ceil(totalLines / visibleLines));
+  statusText.textContent =
+    `行位置: ${state.offsetUnits + 1}〜${Math.max(1, endLine)} / 全${totalLines}行` +
+    (state.navMode === "page" ? `（${currentPage} / ${totalPages} ページ）` : "") +
+    ` | 1行高: ${lineUnitPx}px`;
+}
+
+initControls();
+render();
+</script>
+</body>
+</html>

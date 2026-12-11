@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>組版ビューア（見切れ原因検証・余白比較モード付き）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", monospace;
+    background: #181a1f;
+    color: #e6e8ef;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+    align-items: center;
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    background: #232730;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  select, button {
+    background: #2f3542;
+    color: #f3f4f8;
+    border: 1px solid #464e61;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { background: #3b4354; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .viewer-frame {
+    position: relative;
+    overflow: hidden;
+    background: #faf8f2;
+    color: #1b1d21;
+    border: 2px solid #5c667a;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  canvas {
+    display: block;
+  }
+  .nav-bar {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<div class="controls">
+  <label>
+    基準サイズ(px):
+    <select id="baseSizeSelect"></select>
+  </label>
+  <label>
+    画面幅(×基準):
+    <select id="colsMultSelect"></select>
+  </label>
+  <label>
+    画面高(×基準):
+    <select id="rowsMultSelect"></select>
+  </label>
+  <label>
+    文字方向:
+    <select id="writingModeSelect">
+      <option value="horizontal">横書き</option>
+      <option value="vertical">縦書き</option>
+    </select>
+  </label>
+  <label>
+    端の余白(各辺):
+    <select id="edgePadModeSelect">
+      <option value="0">0（等倍ぴったり）</option>
+      <option value="0.125" selected>基準×1/8（16px時2px）</option>
+      <option value="0.25">基準×1/4（16px時4px）</option>
+    </select>
+  </label>
+</div>
+
+<div>
+  <div id="viewerFrame" class="viewer-frame">
+    <canvas id="canvas"></canvas>
+  </div>
+  <div class="nav-bar">
+    <button id="prevPageBtn">前のページ</button>
+    <button id="nextPageBtn">次のページ</button>
+    <span id="pageInfo"></span>
+  </div>
+</div>
+
+<script>
+const HEADING_SCALES = [1.25, 1.5, 1.75, 2, 2.25, 2.5];
+const RUBY_SCALE = 0.5;
+const BODY_BIG_SCALE = 1.5;
+const BODY_BASE_SCALE = 1;
+const BODY_LINE_SCALE = 1.5;
+const FONT_FAMILY = '"Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", monospace';
+
+const MANUSCRIPT = [
+  { type: "heading", scale: 1.5, text: "第1章 超熟語超の連続検証" },
+  {
+    type: "body",
+    runs: [
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "（括弧→矢印）", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "「引用←方向」", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" }
+    ]
+  },
+  {
+    type: "body",
+    runs: [
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "【見出し括弧↑↓⇒⇐】", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "〔亀甲括弧〕", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" }
+    ]
+  },
+  {
+    type: "body",
+    runs: [
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "（本文1.5倍は", scale: 1 },
+      { text: "拡大字", scale: 1.5 },
+      { text: "、ルビなし）", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "、", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "。", scale: 1 }
+    ]
+  },
+  {
+    type: "body",
+    runs: [
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "の繰り返しで折り返し行頭や次ページ先頭行での上端・右端・0.5倍ルビ帯の見え方を調べる。", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" }
+    ]
+  },
+  {
+    type: "body",
+    runs: [
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "（数値3.14・12.5→次へ）", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "「行頭と行末」", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" }
+    ]
+  },
+  { type: "heading", scale: 2, text: "第2章 次ページ先頭の超熟語超" },
+  {
+    type: "body",
+    runs: [
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "が改ページ直後の先頭に来る位置。", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "（矢印→←↑↓⇒⇐）", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" }
+    ]
+  },
+  {
+    type: "body",
+    runs: [
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "をさらに並べて縦書き1行目と2行目の0.5倍領域の差や上端・右端の欠け具合を確認する。", scale: 1 },
+      { text: "超", scale: 1, ruby: "ちょう" },
+      { text: "熟語", scale: 1, ruby: "じゅくご" },
+      { text: "超", scale: 1, ruby: "ちょう" }
+    ]
+  }
+];
+
+const state = {
+  baseSize: 16,
+  colsMult: 28,
+  rowsMult: 20,
+  writingMode: "horizontal",
+  edgePadRatio: 0.125, // 1/8基準サイズ（16pxなら上下左右2pxずつ）
+  pageIndex: 0
+};
+
+const baseSizeSelect = document.getElementById("baseSizeSelect");
+const colsMultSelect = document.getElementById("colsMultSelect");
+const rowsMultSelect = document.getElementById("rowsMultSelect");
+const writingModeSelect = document.getElementById("writingModeSelect");
+const edgePadModeSelect = document.getElementById("edgePadModeSelect");
+const viewerFrame = document.getElementById("viewerFrame");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const prevPageBtn = document.getElementById("prevPageBtn");
+const nextPageBtn = document.getElementById("nextPageBtn");
+const pageInfo = document.getElementById("pageInfo");
+
+function initControls() {
+  for (let px = 12; px <= 32; px += 2) {
+    const opt = document.createElement("option");
+    opt.value = px;
+    opt.textContent = `${px}px`;
+    if (px === state.baseSize) opt.selected = true;
+    baseSizeSelect.appendChild(opt);
+  }
+  for (let m = 10; m <= 40; m += 2) {
+    const cOpt = document.createElement("option");
+    cOpt.value = m;
+    cOpt.textContent = `${m}倍`;
+    if (m === state.colsMult) cOpt.selected = true;
+    colsMultSelect.appendChild(cOpt);
+
+    const rOpt = document.createElement("option");
+    rOpt.value = m;
+    rOpt.textContent = `${m}倍`;
+    if (m === state.rowsMult) rOpt.selected = true;
+    rowsMultSelect.appendChild(rOpt);
+  }
+
+  const onChange = () => {
+    state.baseSize = Number(baseSizeSelect.value);
+    state.colsMult = Number(colsMultSelect.value);
+    state.rowsMult = Number(rowsMultSelect.value);
+    state.writingMode = writingModeSelect.value;
+    state.edgePadRatio = Number(edgePadModeSelect.value);
+    state.pageIndex = 0;
+    render();
+  };
+
+  baseSizeSelect.addEventListener("change", onChange);
+  colsMultSelect.addEventListener("change", onChange);
+  rowsMultSelect.addEventListener("change", onChange);
+  writingModeSelect.addEventListener("change", onChange);
+  edgePadModeSelect.addEventListener("change", onChange);
+
+  prevPageBtn.addEventListener("click", () => {
+    if (state.pageIndex > 0) {
+      state.pageIndex--;
+      render();
+    }
+  });
+  nextPageBtn.addEventListener("click", () => {
+    state.pageIndex++;
+    render();
+  });
+}
+
+function isVerticalPunct(ch) {
+  return ch === "、" || ch === "。" || ch === "，" || ch === "．";
+}
+
+function isRotatableVerticalGlyph(ch) {
+  return (
+    ch === "（" || ch === "）" ||
+    ch === "「" || ch === "」" ||
+    ch === "【" || ch === "】" ||
+    ch === "〔" || ch === "〕" ||
+    ch === "→" || ch === "←" ||
+    ch === "↑" || ch === "↓" ||
+    ch === "⇒" || ch === "⇐"
+  );
+}
+
+function drawVerticalChar(ch, centerX, topY, stepAdvance, fontPx) {
+  ctx.font = `${fontPx}px ${FONT_FAMILY}`;
+  if (isRotatableVerticalGlyph(ch)) {
+    const midY = topY + stepAdvance * 0.5;
+    ctx.save();
+    ctx.translate(centerX, midY);
+    ctx.rotate(Math.PI * 0.5);
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    ctx.fillText(ch, 0, 0);
+    ctx.restore();
+    return;
+  }
+  ctx.textBaseline = "top";
+  ctx.textAlign = "center";
+  ctx.fillText(ch, centerX, topY);
+}
+
+function measureAdvance(ch, fontPx, isHoriz) {
+  ctx.font = `${fontPx}px ${FONT_FAMILY}`;
+  const w = ctx.measureText(ch).width;
+  if (!isHoriz) {
+    if (isVerticalPunct(ch)) {
+      return Math.max(w, fontPx * 0.6);
+    }
+    return Math.max(w, fontPx);
+  }
+  return Math.max(w, fontPx * 0.5);
+}
+
+function buildPages(maxAdvance, maxCross) {
+  const B = state.baseSize;
+  const bodyLineHeight = B * BODY_LINE_SCALE;
+  const rubyPx = B * RUBY_SCALE;
+  const isHoriz = state.writingMode === "horizontal";
+  const lines = [];
+
+  for (const block of MANUSCRIPT) {
+    if (block.type === "heading") {
+      const hScale = HEADING_SCALES.includes(block.scale) ? block.scale : 1.5;
+      const fontPx = B * hScale;
+      const lineHeight = fontPx;
+      let currentLine = { kind: "heading", forceNewPage: true, lineHeight, fontPx, items: [] };
+      let cursor = 0;
+
+      for (const ch of Array.from(block.text)) {
+        const adv = measureAdvance(ch, fontPx, isHoriz);
+        if (cursor + adv > maxAdvance && currentLine.items.length > 0) {
+          lines.push(currentLine);
+          currentLine = { kind: "heading", forceNewPage: false, lineHeight, fontPx, items: [] };
+          cursor = 0;
+        }
+        currentLine.items.push({
+          ch,
+          fontPx,
+          scale: hScale,
+          ruby: null,
+          advance: cursor,
+          stepAdvance: adv
+        });
+        cursor += adv;
+      }
+      if (currentLine.items.length > 0) lines.push(currentLine);
+    } else {
+      let currentLine = { kind: "body", forceNewPage: false, lineHeight: bodyLineHeight, fontPx: B, items: [] };
+      let cursor = 0;
+
+      for (const run of block.runs) {
+        const isBig = run.scale === BODY_BIG_SCALE;
+        const scale = isBig ? BODY_BIG_SCALE : BODY_BASE_SCALE;
+        const ruby = isBig ? null : (run.ruby || null);
+        const fontPx = B * scale;
+        const chars = Array.from(run.text);
+
+        if (ruby) {
+          const charItems = chars.map((ch) => {
+            const adv = measureAdvance(ch, fontPx, isHoriz);
+            return { ch, fontPx, adv };
+          });
+          const baseTotalW = charItems.reduce((sum, c) => sum + c.adv, 0);
+          const rubyTotalW = Array.from(ruby).reduce(
+            (sum, rc) => sum + measureAdvance(rc, rubyPx, isHoriz),
+            0
+          );
+          const groupW = Math.max(baseTotalW, rubyTotalW);
+
+          if (cursor + groupW > maxAdvance && currentLine.items.length > 0) {
+            lines.push(currentLine);
+            currentLine = { kind: "body", forceNewPage: false, lineHeight: bodyLineHeight, fontPx: B, items: [] };
+            cursor = 0;
+          }
+
+          const groupStart = cursor;
+          let localPos = groupStart + (groupW - baseTotalW) * 0.5;
+          for (const ci of charItems) {
+            currentLine.items.push({
+              ch: ci.ch,
+              fontPx: ci.fontPx,
+              scale,
+              ruby: null,
+              advance: localPos,
+              stepAdvance: ci.adv
+            });
+            localPos += ci.adv;
+          }
+          currentLine.items.push({
+            ch: null,
+            fontPx: rubyPx,
+            scale: RUBY_SCALE,
+            ruby,
+            rubyCenterAdvance: groupStart + groupW * 0.5,
+            advance: groupStart,
+            stepAdvance: groupW
+          });
+          cursor += groupW;
+        } else {
+          for (const ch of chars) {
+            const adv = measureAdvance(ch, fontPx, isHoriz);
+            if (cursor + adv > maxAdvance && currentLine.items.length > 0) {
+              lines.push(currentLine);
+              currentLine = { kind: "body", forceNewPage: false, lineHeight: bodyLineHeight, fontPx: B, items: [] };
+              cursor = 0;
+            }
+            currentLine.items.push({
+              ch,
+              fontPx,
+              scale,
+              ruby: null,
+              advance: cursor,
+              stepAdvance: adv
+            });
+            cursor += adv;
+          }
+        }
+      }
+      if (currentLine.items.length > 0) lines.push(currentLine);
+    }
+  }
+
+  const pages = [];
+  let currentPage = [];
+  let usedCross = 0;
+
+  for (const line of lines) {
+    const mustBreakPage =
+      (line.forceNewPage && currentPage.length > 0) ||
+      (usedCross + line.lineHeight > maxCross && currentPage.length > 0);
+
+    if (mustBreakPage) {
+      pages.push(currentPage);
+      currentPage = [];
+      usedCross = 0;
+    }
+    currentPage.push({ ...line, crossOffset: usedCross });
+    usedCross += line.lineHeight;
+  }
+  if (currentPage.length > 0) pages.push(currentPage);
+  if (pages.length === 0) pages.push([]);
+
+  return pages;
+}
+
+function render() {
+  const B = state.baseSize;
+  const edgePad = B * state.edgePadRatio; // 上下左右それぞれの誤差吸収余白
+  const contentW = B * state.colsMult;
+  const contentH = B * state.rowsMult;
+  const totalW = contentW + edgePad * 2;
+  const totalH = contentH + edgePad * 2;
+  const dpr = window.devicePixelRatio || 1;
+  const isHoriz = state.writingMode === "horizontal";
+
+  viewerFrame.style.width = `${totalW}px`;
+  viewerFrame.style.height = `${totalH}px`;
+  canvas.width = Math.round(totalW * dpr);
+  canvas.height = Math.round(totalH * dpr);
+  canvas.style.width = `${totalW}px`;
+  canvas.style.height = `${totalH}px`;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#faf8f2";
+  ctx.fillRect(0, 0, totalW, totalH);
+
+  // グリッド領域境界の薄いガイド線（余白が0より大きいときのみ可視化）
+  if (edgePad > 0) {
+    ctx.strokeStyle = "rgba(92, 102, 122, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(edgePad + 0.5, edgePad + 0.5, contentW - 1, contentH - 1);
+  }
+
+  const maxAdvance = isHoriz ? contentW : contentH;
+  const maxCross = isHoriz ? contentH : contentW;
+  const pages = buildPages(maxAdvance, maxCross);
+
+  if (state.pageIndex >= pages.length) state.pageIndex = pages.length - 1;
+  if (state.pageIndex < 0) state.pageIndex = 0;
+
+  const pageLines = pages[state.pageIndex];
+  ctx.fillStyle = "#1b1d21";
+
+  for (const line of pageLines) {
+    if (isHoriz) {
+      const bottomY = edgePad + line.crossOffset + line.lineHeight;
+      ctx.textBaseline = "bottom";
+      ctx.textAlign = "left";
+
+      for (const item of line.items) {
+        if (item.ch !== null) {
+          ctx.font = `${item.fontPx}px ${FONT_FAMILY}`;
+          ctx.fillText(item.ch, edgePad + item.advance, bottomY);
+        }
+        if (item.ruby) {
+          ctx.font = `${item.fontPx}px ${FONT_FAMILY}`;
+          ctx.textAlign = "center";
+          ctx.fillText(item.ruby, edgePad + item.rubyCenterAdvance, edgePad + line.crossOffset + item.fontPx);
+          ctx.textAlign = "left";
+        }
+      }
+    } else {
+      const colRightX = edgePad + contentW - line.crossOffset;
+      const colLeftX = colRightX - line.lineHeight;
+      const baseLaneCenterX = colRightX - B;
+      const rubyCenterX = colRightX - B * RUBY_SCALE * 0.5;
+      const fullColCenterX = (colLeftX + colRightX) * 0.5;
+
+      for (const item of line.items) {
+        if (item.ch !== null) {
+          let drawX = line.kind === "heading"
+            ? fullColCenterX
+            : (item.scale === BODY_BIG_SCALE ? fullColCenterX : baseLaneCenterX);
+          let drawY = edgePad + item.advance;
+
+          if (isVerticalPunct(item.ch)) {
+            drawX = colRightX - B * 0.25;
+            drawY = Math.max(edgePad, edgePad + item.advance - item.fontPx * 0.2);
+          }
+          drawVerticalChar(item.ch, drawX, drawY, item.stepAdvance, item.fontPx);
+        }
+        if (item.ruby) {
+          ctx.font = `${item.fontPx}px ${FONT_FAMILY}`;
+          ctx.textBaseline = "top";
+          ctx.textAlign = "center";
+          const rChars = Array.from(item.ruby);
+          const rubySpan = rChars.length * item.fontPx;
+          const rubyStartY = edgePad + item.advance + (item.stepAdvance - rubySpan) * 0.5;
+          rChars.forEach((rc, idx) => {
+            ctx.fillText(rc, rubyCenterX, rubyStartY + idx * item.fontPx);
+          });
+        }
+      }
+    }
+  }
+
+  prevPageBtn.disabled = state.pageIndex <= 0;
+  nextPageBtn.disabled = state.pageIndex >= pages.length - 1;
+  pageInfo.textContent = `${state.pageIndex + 1} / ${pages.length} ページ（画面: ${totalW}×${totalH}px）`;
+}
+
+initControls();
+render();
+</script>
+</body>
+</html>

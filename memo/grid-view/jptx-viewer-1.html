@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ページ送り専用 組版ビューア（Canvas）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+    background: #181a1f;
+    color: #e6e8ef;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+    align-items: center;
+    margin-bottom: 16px;
+    padding: 12px 14px;
+    background: #232730;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  select, button {
+    background: #2f3542;
+    color: #f3f4f8;
+    border: 1px solid #464e61;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:hover { background: #3b4354; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .viewer-frame {
+    position: relative;
+    overflow: hidden;
+    background: #faf8f2;
+    color: #1b1d21;
+    border: 2px solid #5c667a;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  }
+  canvas {
+    display: block;
+  }
+  .nav-bar {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+
+<div class="controls">
+  <label>
+    基準サイズ(px):
+    <select id="baseSizeSelect"></select>
+  </label>
+  <label>
+    画面幅(×基準):
+    <select id="colsMultSelect"></select>
+  </label>
+  <label>
+    画面高(×基準):
+    <select id="rowsMultSelect"></select>
+  </label>
+  <label>
+    文字方向:
+    <select id="writingModeSelect">
+      <option value="horizontal">横書き</option>
+      <option value="vertical">縦書き</option>
+    </select>
+  </label>
+</div>
+
+<div>
+  <div id="viewerFrame" class="viewer-frame">
+    <canvas id="canvas"></canvas>
+  </div>
+  <div class="nav-bar">
+    <button id="prevPageBtn">前のページ</button>
+    <button id="nextPageBtn">次のページ</button>
+    <span id="pageInfo"></span>
+  </div>
+</div>
+
+<script>
+// 基準サイズ：12以上の偶数（初期16）
+// 本文：1倍 + 0.5枠（余白 / ルビ / 1.5倍文字 のいずれか。ルビと1.5倍は併用しない）
+// 見出し：1.25〜2.5倍（0.25刻み。ルビ・1.5倍・余白なし）
+
+const HEADING_SCALES = [1.25, 1.5, 1.75, 2, 2.25, 2.5];
+
+// 原稿データ（見出しと本文の段落）
+const MANUSCRIPT = [
+  { type: "heading", scale: 1.5, text: "第1章 組版ルールの設計" },
+  {
+    type: "body",
+    runs: [
+      { text: "本文の行高は常に1.5倍とする。上部0.5倍の領域は、", scale: 1 },
+      { text: "漢字", scale: 1, ruby: "かんじ" },
+      { text: "のルビか、", scale: 1 },
+      { text: "1.5倍文字", scale: 1.5 },
+      { text: "のために使う。1.5倍文字にはルビを付けない。", scale: 1 }
+    ]
+  },
+  {
+    type: "body",
+    runs: [
+      { text: "絵文字🎉や外字、全角・半角が混在しても、画面サイズと基準サイズが決まれば全行を事前計算して総ページ数を確定できる。", scale: 1 },
+      { text: "ルビ付き語句", scale: 1, ruby: "るびつきごく" },
+      { text: "は親文字の中央に配置し、1.5倍文字はベースラインを揃える。", scale: 1 }
+    ]
+  },
+  { type: "heading", scale: 1.25, text: "1.25倍の見出しテスト" },
+  {
+    type: "body",
+    runs: [
+      { text: "見出しは1.25〜2.5倍の範囲で装飾なしとする。画面の残り高さに収まらない行や見出しは、次のページへ送る。", scale: 1 }
+    ]
+  },
+  { type: "heading", scale: 2, text: "2倍見出し" },
+  {
+    type: "body",
+    runs: [
+      { text: "縦書きに切り替えたとき、句読点（、。）は列の右上側に寄せて配置する。端で見切れる文字は折り返す。", scale: 1 }
+    ]
+  }
+];
+
+const state = {
+  baseSize: 16,
+  colsMult: 28,
+  rowsMult: 20,
+  writingMode: "horizontal",
+  pageIndex: 0
+};
+
+const baseSizeSelect = document.getElementById("baseSizeSelect");
+const colsMultSelect = document.getElementById("colsMultSelect");
+const rowsMultSelect = document.getElementById("rowsMultSelect");
+const writingModeSelect = document.getElementById("writingModeSelect");
+const viewerFrame = document.getElementById("viewerFrame");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const prevPageBtn = document.getElementById("prevPageBtn");
+const nextPageBtn = document.getElementById("nextPageBtn");
+const pageInfo = document.getElementById("pageInfo");
+
+const FONT_FAMILY = '"Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif';
+
+function initControls() {
+  for (let px = 12; px <= 32; px += 2) {
+    const opt = document.createElement("option");
+    opt.value = px;
+    opt.textContent = `${px}px`;
+    if (px === state.baseSize) opt.selected = true;
+    baseSizeSelect.appendChild(opt);
+  }
+  for (let m = 10; m <= 40; m += 2) {
+    const cOpt = document.createElement("option");
+    cOpt.value = m;
+    cOpt.textContent = `${m}倍`;
+    if (m === state.colsMult) cOpt.selected = true;
+    colsMultSelect.appendChild(cOpt);
+
+    const rOpt = document.createElement("option");
+    rOpt.value = m;
+    rOpt.textContent = `${m}倍`;
+    if (m === state.rowsMult) rOpt.selected = true;
+    rowsMultSelect.appendChild(rOpt);
+  }
+
+  const onChange = () => {
+    state.baseSize = Number(baseSizeSelect.value);
+    state.colsMult = Number(colsMultSelect.value);
+    state.rowsMult = Number(rowsMultSelect.value);
+    state.writingMode = writingModeSelect.value;
+    state.pageIndex = 0;
+    render();
+  };
+
+  baseSizeSelect.addEventListener("change", onChange);
+  colsMultSelect.addEventListener("change", onChange);
+  rowsMultSelect.addEventListener("change", onChange);
+  writingModeSelect.addEventListener("change", onChange);
+
+  prevPageBtn.addEventListener("click", () => {
+    if (state.pageIndex > 0) {
+      state.pageIndex--;
+      render();
+    }
+  });
+  nextPageBtn.addEventListener("click", () => {
+    state.pageIndex++;
+    render();
+  });
+}
+
+function getFontPx(scale) {
+  return state.baseSize * scale;
+}
+
+// 1文字の送り幅を計測（見切れないよう少し余裕を持たせる）
+function measureCharAdvance(ch, fontPx) {
+  ctx.font = `${fontPx}px ${FONT_FAMILY}`;
+  const w = ctx.measureText(ch).width;
+  return Math.ceil(w);
+}
+
+// 段落／見出しを「行」の配列に変換し、さらに「ページ」の配列へ分割する
+function buildPages(maxAdvance, maxCross) {
+  const B = state.baseSize;
+  const bodyLineHeight = B * 1.5; // 本文は必ず1.5倍行高
+  const lines = [];
+
+  for (const block of MANUSCRIPT) {
+    if (block.type === "heading") {
+      const hScale = HEADING_SCALES.includes(block.scale) ? block.scale : 1.5;
+      const fontPx = getFontPx(hScale);
+      const lineHeight = fontPx; // 余白なし
+      let currentLine = { kind: "heading", lineHeight, items: [] };
+      let cursor = 0;
+
+      for (const ch of Array.from(block.text)) {
+        const adv = measureCharAdvance(ch, fontPx);
+        if (cursor + adv > maxAdvance && currentLine.items.length > 0) {
+          lines.push(currentLine);
+          currentLine = { kind: "heading", lineHeight, items: [] };
+          cursor = 0;
+        }
+        currentLine.items.push({
+          ch,
+          fontPx,
+          scale: hScale,
+          ruby: null,
+          advance: cursor,
+          stepAdvance: adv
+        });
+        cursor += adv;
+      }
+      if (currentLine.items.length > 0) lines.push(currentLine);
+    } else {
+      // 本文：ルビと1.5倍は併用しない
+      let currentLine = { kind: "body", lineHeight: bodyLineHeight, items: [] };
+      let cursor = 0;
+
+      for (const run of block.runs) {
+        const isBig = run.scale === 1.5;
+        const scale = isBig ? 1.5 : 1;
+        const ruby = isBig ? null : (run.ruby || null);
+        const fontPx = getFontPx(scale);
+        const chars = Array.from(run.text);
+
+        if (ruby) {
+          // ルビ付き語句：語句全体を1グループとして扱い、ルビ幅も考慮して中央配置
+          const rubyPx = Math.max(8, Math.round(B * 0.5));
+          const charItems = chars.map((ch) => {
+            const adv = measureCharAdvance(ch, fontPx);
+            return { ch, fontPx, scale, adv };
+          });
+          const baseTotalW = charItems.reduce((sum, c) => sum + c.adv, 0);
+          const rubyTotalW = measureCharAdvance(ruby, rubyPx);
+          const groupW = Math.max(baseTotalW, rubyTotalW);
+
+          if (cursor + groupW > maxAdvance && currentLine.items.length > 0) {
+            lines.push(currentLine);
+            currentLine = { kind: "body", lineHeight: bodyLineHeight, items: [] };
+            cursor = 0;
+          }
+
+          const groupStart = cursor;
+          let localX = groupStart + (groupW - baseTotalW) / 2;
+          for (const ci of charItems) {
+            currentLine.items.push({
+              ch: ci.ch,
+              fontPx: ci.fontPx,
+              scale: ci.scale,
+              ruby: null,
+              advance: localX,
+              stepAdvance: ci.adv
+            });
+            localX += ci.adv;
+          }
+          // ルビをグループ中央に配置
+          currentLine.items.push({
+            ch: null,
+            fontPx: rubyPx,
+            scale: 0.5,
+            ruby,
+            rubyCenterAdvance: groupStart + groupW / 2,
+            advance: groupStart,
+            stepAdvance: groupW
+          });
+          cursor += groupW;
+        } else {
+          for (const ch of chars) {
+            const adv = measureCharAdvance(ch, fontPx);
+            if (cursor + adv > maxAdvance && currentLine.items.length > 0) {
+              lines.push(currentLine);
+              currentLine = { kind: "body", lineHeight: bodyLineHeight, items: [] };
+              cursor = 0;
+            }
+            currentLine.items.push({
+              ch,
+              fontPx,
+              scale,
+              ruby: null,
+              advance: cursor,
+              stepAdvance: adv
+            });
+            cursor += adv;
+          }
+        }
+      }
+      if (currentLine.items.length > 0) lines.push(currentLine);
+    }
+  }
+
+  // 残り行高で収まるか判定してページ分割
+  const pages = [];
+  let currentPage = [];
+  let usedCross = 0;
+
+  for (const line of lines) {
+    if (usedCross + line.lineHeight > maxCross && currentPage.length > 0) {
+      pages.push(currentPage);
+      currentPage = [];
+      usedCross = 0;
+    }
+    currentPage.push({ ...line, crossOffset: usedCross });
+    usedCross += line.lineHeight;
+  }
+  if (currentPage.length > 0) pages.push(currentPage);
+  if (pages.length === 0) pages.push([]);
+
+  return pages;
+}
+
+function isVerticalPunct(ch) {
+  return ch === "、" || ch === "。" || ch === "，" || ch === "．";
+}
+
+function render() {
+  const widthPx = state.baseSize * state.colsMult;
+  const heightPx = state.baseSize * state.rowsMult;
+  const dpr = window.devicePixelRatio || 1;
+  const isHoriz = state.writingMode === "horizontal";
+
+  viewerFrame.style.width = `${widthPx}px`;
+  viewerFrame.style.height = `${heightPx}px`;
+  canvas.width = Math.round(widthPx * dpr);
+  canvas.height = Math.round(heightPx * dpr);
+  canvas.style.width = `${widthPx}px`;
+  canvas.style.height = `${heightPx}px`;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#faf8f2";
+  ctx.fillRect(0, 0, widthPx, heightPx);
+
+  const maxAdvance = isHoriz ? widthPx : heightPx;
+  const maxCross = isHoriz ? heightPx : widthPx;
+  const pages = buildPages(maxAdvance, maxCross);
+
+  if (state.pageIndex >= pages.length) state.pageIndex = pages.length - 1;
+  if (state.pageIndex < 0) state.pageIndex = 0;
+
+  const pageLines = pages[state.pageIndex];
+  ctx.fillStyle = "#1b1d21";
+
+  for (const line of pageLines) {
+    if (isHoriz) {
+      // 本文：上部0.5Bがルビ/1.5倍拡張域、下部1.0Bが通常文字域
+      // ベースラインは line.crossOffset + line.lineHeight に揃える
+      const baselineY = line.crossOffset + line.lineHeight;
+      ctx.textBaseline = "alphabetic";
+      ctx.textAlign = "left";
+
+      for (const item of line.items) {
+        if (item.ch !== null) {
+          ctx.font = `${item.fontPx}px ${FONT_FAMILY}`;
+          ctx.fillText(item.ch, item.advance, baselineY);
+        }
+        if (item.ruby) {
+          ctx.font = `${item.fontPx}px ${FONT_FAMILY}`;
+          ctx.textAlign = "center";
+          ctx.fillText(item.ruby, item.rubyCenterAdvance, line.crossOffset + item.fontPx);
+          ctx.textAlign = "left";
+        }
+      }
+    } else {
+      // 縦書き：右端（widthPx）から左方向（-X）へ列を進める
+      const colRightX = widthPx - line.crossOffset;
+      const colCenterX = colRightX - line.lineHeight * 0.5;
+      ctx.textBaseline = "middle";
+
+      for (const item of line.items) {
+        if (item.ch !== null) {
+          ctx.font = `${item.fontPx}px ${FONT_FAMILY}`;
+          ctx.textAlign = "center";
+          let drawX = colCenterX;
+          let drawY = item.advance + item.stepAdvance * 0.5;
+          if (isVerticalPunct(item.ch)) {
+            // 縦書き句読点を右上側へ補正
+            drawX += item.fontPx * 0.35;
+            drawY -= item.fontPx * 0.35;
+          }
+          ctx.fillText(item.ch, drawX, drawY);
+        }
+        if (item.ruby) {
+          ctx.font = `${item.fontPx}px ${FONT_FAMILY}`;
+          ctx.textAlign = "center";
+          const rubyX = colRightX - item.fontPx * 0.5;
+          const rChars = Array.from(item.ruby);
+          const span = item.stepAdvance;
+          rChars.forEach((rc, idx) => {
+            const ry = item.advance + ((idx + 0.5) / rChars.length) * span;
+            ctx.fillText(rc, rubyX, ry);
+          });
+        }
+      }
+    }
+  }
+
+  prevPageBtn.disabled = state.pageIndex <= 0;
+  nextPageBtn.disabled = state.pageIndex >= pages.length - 1;
+  pageInfo.textContent = `${state.pageIndex + 1} / ${pages.length} ページ`;
+}
+
+initControls();
+render();
+</script>
+</body>
+</html>
